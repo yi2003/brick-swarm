@@ -91,22 +91,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 .go:hover { background: #35b7f7; }
 .go:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--sky-deep); }
 
-/* Ultimate picker + fire button sit just above the troop row. */
+/* Ultimate picker + fire button sit just above the troop row — keep compact so the cannon stays visible. */
 .combat {
-  position: absolute; left: 50%; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 50px);
-  transform: translateX(-50%); display: flex; align-items: center; gap: 8px; pointer-events: none;
+  position: absolute; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 44px);
+  transform: translateX(-50%); display: flex; align-items: center; gap: 6px; pointer-events: none;
 }
-.ults { display: flex; gap: 5px; }
+.ults { display: flex; gap: 4px; }
 .ult-pick {
-  pointer-events: auto; cursor: pointer; border: 0; min-width: 44px; height: 32px; padding: 0 8px; border-radius: 9px;
-  font: 900 11px/1 var(--round); color: #fff; background: color-mix(in srgb, var(--ult) 78%, #14263f);
+  pointer-events: auto; cursor: pointer; border: 0; min-width: 40px; height: 28px; padding: 0 7px; border-radius: 8px;
+  font: 900 10px/1 var(--round); color: #fff; background: color-mix(in srgb, var(--ult) 78%, #14263f);
   box-shadow: 0 2px 0 color-mix(in srgb, var(--ult) 50%, #000); opacity: 0.72;
 }
 .ult-pick.on { opacity: 1; box-shadow: 0 3px 0 color-mix(in srgb, var(--ult) 40%, #000), 0 0 0 2px #fff; transform: translateY(-1px); }
 .ult-pick:active { transform: translateY(1px); }
 .ult-fire {
-  pointer-events: auto; cursor: pointer; border: 0; min-width: 64px; height: 40px; padding: 0 10px 4px; border-radius: 11px;
-  position: relative; overflow: hidden; font: 900 13px/1 var(--round); color: #fff;
+  pointer-events: auto; cursor: pointer; border: 0; min-width: 56px; height: 34px; padding: 0 8px 3px; border-radius: 10px;
+  position: relative; overflow: hidden; font: 900 12px/1 var(--round); color: #fff;
   background: #2a3f5c; box-shadow: 0 3px 0 #14263f; opacity: 0.85;
 }
 .ult-fire .ult-label { position: relative; z-index: 1; }
@@ -124,12 +124,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 
 /* Bottom troop switcher — compact so one-hand play stays clear. */
 .modes {
-  position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
-  transform: translateX(-50%); display: flex; gap: 7px; pointer-events: none;
+  position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); display: flex; gap: 5px; pointer-events: none;
 }
 .mode {
-  pointer-events: auto; cursor: pointer; border: 0; min-width: 58px; height: 42px; padding: 0 10px; border-radius: 11px;
-  font: 900 12px/1 var(--round); color: #fff; background: color-mix(in srgb, var(--mode) 82%, #14263f);
+  pointer-events: auto; cursor: pointer; border: 0; min-width: 52px; height: 36px; padding: 0 8px; border-radius: 10px;
+  font: 900 11px/1 var(--round); color: #fff; background: color-mix(in srgb, var(--mode) 82%, #14263f);
   box-shadow: 0 3px 0 color-mix(in srgb, var(--mode) 55%, #000), inset 0 2px 0 rgb(255 255 255 / .28);
   opacity: 0.78;
 }
@@ -141,13 +141,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 @media (max-aspect-ratio: 7/8) {
   .side, .tools { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 78px); }
   .side { flex-direction: column; }
-  .combat { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 46px); gap: 6px; }
-  .ult-pick { min-width: 40px; height: 30px; font-size: 10px; padding: 0 6px; }
-  .ult-fire { min-width: 58px; height: 36px; font-size: 12px; }
-  .modes { bottom: max(12px, env(safe-area-inset-bottom)); gap: 5px; }
-  .mode { min-width: 52px; height: 38px; font-size: 11px; padding: 0 7px; }
-  .hint { bottom: 26%; }
-  .ready { bottom: 31%; }
+  .combat { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 38px); gap: 4px; }
+  .ult-pick { min-width: 36px; height: 26px; font-size: 9px; padding: 0 5px; }
+  .ult-fire { min-width: 50px; height: 30px; font-size: 11px; }
+  .ult-meter { bottom: 3px; height: 3px; }
+  .modes { bottom: max(8px, env(safe-area-inset-bottom)); gap: 4px; }
+  .mode { min-width: 46px; height: 32px; font-size: 10px; padding: 0 6px; }
+  .hint { bottom: 22%; padding: 7px 14px 8px; }
+  .hint b { font-size: 16px; }
+  .hint span { font-size: 12px; }
+  .ready { bottom: 28%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ready.show, .toast.show, .ult-fire.ready { animation: none; }

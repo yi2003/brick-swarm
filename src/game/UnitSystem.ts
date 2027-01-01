@@ -9,11 +9,11 @@ export const CAPACITY = 2000;
 export const FRIENDLY_CAP = 1800;
 
 const SUPER_WORTH = 3;
-/** Brutes soak more so raw cannon spam cannot chew a wave alone. */
-const BRUTE_HP = 10;
+/** Brutes soak hits, but stay readable against the slower 3.0 Rapid / 1.8 Spread cadence. */
+const BRUTE_HP = 9;
 const FRIEND_SPEED = 7.2;
-/** A touch faster than the old 2.7 so unattended lanes still punish AFK. */
-const ENEMY_SPEED = 2.85;
+/** Slightly slower than PR #4's 2.85 so clashes stay readable, but fast enough that AFK still loses. */
+const ENEMY_SPEED = 2.68;
 
 // Fine grid for contact and separation, coarse grid for "where is the nearest crowd".
 const CELL = 0.85;
