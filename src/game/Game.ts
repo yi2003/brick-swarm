@@ -5,11 +5,13 @@ import type { ArenaProp } from './ArenaProps';
 import { AudioEngine } from './AudioEngine';
 import { Autopilot } from './Autopilot';
 import { addLights, Backdrop, LOOKS, studioEnvironment } from './Backdrop';
+import { isGadget, stepGadget } from './Gadgets';
+import type { GadgetWorld } from './Gadgets';
 import { Hud } from './Hud';
 import { Kit } from './Kit';
 import { CANNON_Z, Lane, SPAWN_Z } from './Lane';
 import { LEVELS } from './LevelData';
-import type { BossDef, CrateDef, GateDef, LevelDef, Reward, WaveDef } from './LevelData';
+import type { BossAttack, BossDef, CrateDef, GateDef, LevelDef, Reward, WaveDef } from './LevelData';
 import { LevelScene } from './LevelScene';
 import { FIRE_RATE_CAP, MODE_BY_ID, MODE_HOTKEYS, MODES } from './Modes';
 import type { ModeId } from './Modes';
@@ -59,10 +61,11 @@ interface Crate {
   block: Block;
   model: CrateModel;
 }
-type BossAttack = 'slam' | 'boulder' | 'shock';
 interface Boss {
   def: BossDef;
   hp: number;
+  /** Where it stands now; some bosses step from side to side. */
+  u: number;
   z: number;
   target: Target;
   model: BossModel;
@@ -71,6 +74,8 @@ interface Boss {
   /** Damage the crowd may still do right now; refills at the boss's `melt` rate. */
   open: number;
   roarIn: number;
+  /** Attacks made so far. */
+  roars: number;
   /** Seconds into the current roar, or -1. */
   roar: number;
   boomed: boolean;
@@ -191,6 +196,8 @@ export class Game {
   private quality = 1;
   private ufo: { model: Object3D; u: number; z: number; life: number; next: number } | null = null;
 
+  private readonly gadgets: GadgetWorld;
+
   constructor(private readonly canvas: HTMLCanvasElement, options: { level: number; demo: boolean; clean: boolean }) {
     const r = (this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
     r.toneMapping = NeutralToneMapping;
@@ -216,6 +223,19 @@ export class Game {
       breach: (u, size) => this.onBreach(u, size),
       boom: (u, z) => this.troopBoom(u, z),
     });
+    this.gadgets = {
+      units: this.units,
+      lane: () => this.lane,
+      audio: this.audio,
+      burst: (...a) => this.burst(...a),
+      ring: (...a) => this.ringAt(...a),
+      toast: (title, detail) => this.hud.showToast(title, detail, 1.8),
+      strike: (u, z, r, damage) => {
+        for (const b of this.bosses) if (b.hp > 0 && Math.hypot(b.u - u, b.z - z) < r + b.target.r) this.hitBoss(b, damage, u, z, 2);
+        for (const t of this.towers) if (t.alive && Math.hypot(t.def.u - u, t.def.z - z) < r + 1.3) this.hitTower(t, damage);
+      },
+      shake: (power) => (this.vfx.shake = Math.max(this.vfx.shake, power)),
+    };
     this.cannon.group.scale.setScalar(1.3);
     this.scene.add(this.root, this.units.friends.mesh, this.units.enemies.mesh, this.vfx.group, this.cannon.group);
 
@@ -306,10 +326,12 @@ export class Game {
         model,
         bar,
         hp: def.hp,
+        u: def.u,
         z: def.z,
         hurt: 0,
         open: 0,
         roarIn: def.roarEvery + 2 + i * 1.5,
+        roars: 0,
         roar: -1,
         boomed: true,
         stage: 0,
@@ -330,8 +352,10 @@ export class Game {
       const p = buildProp(def);
       p.model.position.set(lane.x(def.u, def.z), lane.y(def.z), def.z);
       this.root.add(p.model);
+      if (p.exit) this.root.add(p.exit);
       return p;
     });
+    this.units.slows = this.props.filter((p) => p.def.kind === 'syrup').map(({ def }) => ({ u: def.u, z: def.z, r: def.r ?? 2.6, friend: 0.7, enemy: 0.42 }));
     this.switchBoosts = [];
     this.towers = (level.towers ?? []).map((def) => {
       const t = makeTower(def);
@@ -380,7 +404,7 @@ export class Game {
     this.state = this.demo ? 'playing' : 'ready';
 
     const main = level.bosses.find((b) => b.main)!;
-    this.hud.setLevel(index, main.name);
+    this.hud.setLevel(index, main.name, level);
     this.hud.setBoss(main.hp, main.hp);
     this.hud.setPhase(1, false);
     this.hud.setMode(this.mode);
@@ -454,7 +478,7 @@ export class Game {
     for (let z = 2.6; z >= SPAWN_Z; z -= 2) for (const s of [-1, 1]) points.push(new Vector3(lane.x(s * (lane.halfAt(z) + 0.5), z), lane.y(z), z));
     points.push(new Vector3(0, 4.4, SPAWN_Z - 5));
     // Leave room for the bar that floats over the boss's head.
-    for (const b of this.bosses) points.push(new Vector3(lane.x(b.def.u, b.z), lane.y(b.z) + b.model.height + 1.7, b.z));
+    for (const b of this.bosses) for (const s of b.def.sway ? [-1, 1] : [0]) points.push(new Vector3(lane.x(b.def.u + s * (b.def.sway?.amp ?? 0), b.z), lane.y(b.z) + b.model.height + 1.7, b.z));
     const inverse = camera.quaternion.clone().invert();
     for (const p of points) p.applyQuaternion(inverse);
 
@@ -531,7 +555,8 @@ export class Game {
         this.fireUlt();
         return;
       }
-      if (/^(Digit|Numpad)[1-5]$/.test(e.code)) this.load(Number(e.code.at(-1)) - 1);
+      const pick = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (pick && LEVELS[Number(pick[1]) - 1]) this.load(Number(pick[1]) - 1);
       switch (e.code) {
         case 'Space':
         case 'Enter':
@@ -849,7 +874,7 @@ export class Game {
       }
     });
     for (const b of this.bosses) {
-      if (b.hp <= 0 || Math.hypot(b.def.u - ufo.u, b.z - ufo.z) > beamR + b.target.r) continue;
+      if (b.hp <= 0 || Math.hypot(b.u - ufo.u, b.z - ufo.z) > beamR + b.target.r) continue;
       if (ufo.next <= 0) {
         ufo.next = 0.18;
         this.hitBoss(b, 8, ufo.u, ufo.z, 2);
@@ -1262,7 +1287,7 @@ export class Game {
   /** Melt cost: shield hits cost less open-budget so bombers can still chip. */
   private bossHitCost(b: Boss, damage: number, troop: number, u: number) {
     if (b.shield <= 0) return damage;
-    const core = Math.abs(u - b.def.u) < 0.85 * b.def.scale;
+    const core = Math.abs(u - b.u) < 0.85 * b.def.scale;
     if (core || troop === 2) return Math.max(1, Math.ceil(damage * 0.55));
     return Math.max(1, Math.ceil(damage * 0.35));
   }
@@ -1276,7 +1301,7 @@ export class Game {
         this.burst(u, z, 1.1, 2, ['#54cdfa', '#ffffff'], 4, 0.16, 0.5);
         return;
       }
-      const core = Math.abs(u - b.def.u) < 0.85 * b.def.scale;
+      const core = Math.abs(u - b.u) < 0.85 * b.def.scale;
       const mul = (core ? 2.2 : 1) * (troop === 2 ? 1.5 : 1) * this.mods.pierceBoss;
       const against = dmg * mul;
       if (!core && troop !== 2) {
@@ -1286,7 +1311,7 @@ export class Game {
         this.burst(u, z, 1.2, 3, ['#54cdfa', '#ffffff', '#ff6ad5'], 5, 0.2, 0.7);
         if (b.def.main) this.hud.setPhase(b.phase, b.shield > 0);
         if (b.shield > 0) return;
-        this.ringAt(b.def.u, b.z, 4 * b.def.scale, '#54cdfa', 0.4);
+        this.ringAt(b.u, b.z, 4 * b.def.scale, '#54cdfa', 0.4);
         this.hud.showToast('Shield Cracked!', 'Weak core exposed', 1.6);
       } else {
         b.shield = Math.max(0, b.shield - against * 0.65);
@@ -1323,9 +1348,9 @@ export class Game {
     b.roarIn = Math.min(b.roarIn, 1.2);
     this.audio.roar();
     this.vfx.shake = Math.max(this.vfx.shake, 0.55);
-    this.ringAt(b.def.u, b.z, 8 * b.def.scale, '#ff6a4a', 0.7);
-    this.burst(b.def.u, b.z, 2, 28, [...b.model.colors, '#ff6ad5', '#54cdfa'], 8, 0.4, 1.4);
-    for (let k = 0; k < 18; k++) this.units.spawnEnemy(b.def.u + (Math.random() - 0.5) * 5 * b.def.scale, b.z + 2, k % 6 === 5, true);
+    this.ringAt(b.u, b.z, 8 * b.def.scale, '#ff6a4a', 0.7);
+    this.burst(b.u, b.z, 2, 28, [...b.model.colors, '#ff6ad5', '#54cdfa'], 8, 0.4, 1.4);
+    for (let k = 0; k < 18; k++) this.units.spawnEnemy(b.u + (Math.random() - 0.5) * 5 * b.def.scale, b.z + 2, k % 6 === 5, true);
     if (b.def.main) {
       this.hud.setPhase(2, true);
       this.hud.showToast('Phase 2!', 'Shield up — crack the glowing core', 2.2);
@@ -1343,18 +1368,23 @@ export class Game {
         b.z += b.def.advance * (b.phase === 2 ? 1.15 : 1) * dt;
         if (b.z > CANNON_Z - 2) this.lose();
       }
+      const { sway } = b.def;
+      // Steps start from the middle, so the boss is where the camera first shows it.
+      if (sway) b.u = b.def.u + Math.sin((this.clock / sway.period) * Math.PI * 2) * sway.amp;
       b.roarIn -= dt;
       if (b.roarIn <= 0) {
         b.roarIn = b.def.roarEvery * (b.phase === 2 ? 0.72 : 1);
         b.roar = 0;
         b.boomed = false;
-        b.attack = b.phase === 2 ? (['boulder', 'shock', 'slam'] as BossAttack[])[i % 3] : (['slam', 'boulder', 'shock'] as BossAttack[])[(i + b.stage) % 3];
+        const cycle = b.def.attacks;
+        if (cycle) b.attack = cycle[b.roars++ % cycle.length];
+        else b.attack = b.phase === 2 ? (['boulder', 'shock', 'slam'] as BossAttack[])[i % 3] : (['slam', 'boulder', 'shock'] as BossAttack[])[(i + b.stage) % 3];
         b.attackU = b.attack === 'shock' ? 0 : MathUtils.clamp(this.cannonU + (Math.random() - 0.5) * 2.5, -this.lane.halfAt(b.z) + 1, this.lane.halfAt(b.z) - 1);
         this.audio.roar();
       }
     }
     b.target.z = b.z;
-    b.target.u = b.def.u;
+    b.target.u = b.u;
     if (b.roar < 0) {
       b.telegraph.group.visible = false;
       return;
@@ -1362,7 +1392,7 @@ export class Game {
     b.roar += dt;
     const wind = Math.min(1, b.roar / 0.55);
     b.telegraph.group.visible = true;
-    const aim = b.attack === 'shock' ? b.def.u : b.attackU;
+    const aim = b.attack === 'shock' ? b.u : b.attackU;
     const z = b.attack === 'slam' ? MathUtils.lerp(b.z + 2, -6, wind * 0.35) : MathUtils.lerp(b.z + 1, -8, 0.2);
     b.telegraph.group.position.set(this.lane.x(aim, z), this.lane.y(z) + 0.12, z);
     const wide = b.attack === 'shock' ? 2.6 + b.def.scale : b.attack === 'slam' ? 1.8 : 1.25;
@@ -1383,7 +1413,7 @@ export class Game {
   private roarBlast(b: Boss, _i: number) {
     const { units } = this;
     const attack = b.attack ?? 'slam';
-    const aim = attack === 'shock' ? b.def.u : b.attackU;
+    const aim = attack === 'shock' ? b.u : b.attackU;
     const reach = attack === 'shock' ? 5.5 + 3 * b.def.scale : attack === 'slam' ? 3.4 + 3.2 * b.def.scale : 2.4 + 2 * b.def.scale;
     const zHit = attack === 'boulder' ? MathUtils.lerp(b.z, -4, 0.55) : b.z + (attack === 'slam' ? 1.5 : 0.5);
     units.each(units.friends, aim, zHit, reach, (k, d) => {
@@ -1398,7 +1428,7 @@ export class Game {
     if (attack === 'boulder' && Math.abs(aim - this.cannonU) < 2.4 && this.state === 'playing' && Math.random() < 0.45) this.onBreach(aim, 1);
     const grown = MathUtils.clamp(this.clock / MINION_FULL_AT, MINION_START, 1);
     const minions = Math.round(b.def.minions * grown * (b.phase === 2 ? 1.25 : 1));
-    for (let k = 0; k < minions; k++) units.spawnEnemy(b.def.u + (Math.random() - 0.5) * 4 * b.def.scale, b.z + 1.5 * b.def.scale, k % 25 === 24, true);
+    for (let k = 0; k < minions; k++) units.spawnEnemy(b.u + (Math.random() - 0.5) * 4 * b.def.scale, b.z + 1.5 * b.def.scale, k % 25 === 24, true);
     this.ringAt(aim, zHit, reach * 1.05, attack === 'shock' ? '#ff6a4a' : '#ffb03a', 0.55);
     this.burst(aim, zHit, 1, 18, SOLDIER_BITS, 7, 0.22);
     this.vfx.flash(this.lane.x(aim, zHit), this.lane.y(zHit) + 1.2, zHit, reach * 0.5, '#ffb347');
@@ -1418,7 +1448,8 @@ export class Game {
     b.shield = 0;
     b.telegraph.group.visible = false;
     b.shell.set(false, 0);
-    const { scale, u } = b.def;
+    const { scale } = b.def;
+    const { u } = b;
     const y = this.lane.y(b.z);
     const x = this.lane.x(u, b.z);
     const layers = b.def.main ? 9 : 4;
@@ -1438,6 +1469,10 @@ export class Game {
     const { units, lane } = this;
     for (const p of this.props) {
       if (!p.alive) continue;
+      if (isGadget(p.def.kind)) {
+        stepGadget(p, this.gadgets, dt, this.clock, this.state === 'playing');
+        continue;
+      }
       p.cool = Math.max(0, p.cool - dt);
       p.hitFlash *= Math.exp(-dt * 10);
       p.model.scale.setScalar(1 + p.hitFlash * 0.08);
@@ -1509,9 +1544,9 @@ export class Game {
         if (g.kind === 'golem') this.blast(g.u, g.z, 2.6, 0);
       }
       if (g.kind === 'golem' && g.y > 0) continue;
-      const boss = this.bosses.filter((b) => b.hp > 0).sort((a, b) => Math.hypot(a.def.u - g.u, a.z - g.z) - Math.hypot(b.def.u - g.u, b.z - g.z))[0];
+      const boss = this.bosses.filter((b) => b.hp > 0).sort((a, b) => Math.hypot(a.u - g.u, a.z - g.z) - Math.hypot(b.u - g.u, b.z - g.z))[0];
       if (this.state !== 'won') g.z -= 4.3 * dt;
-      if (boss && boss.z > g.z - 12) g.u += MathUtils.clamp(boss.def.u - g.u, -3 * dt, 3 * dt);
+      if (boss && boss.z > g.z - 12) g.u += MathUtils.clamp(boss.u - g.u, -3 * dt, 3 * dt);
       const half = lane.halfAt(g.z) - 1.1;
       g.u = MathUtils.clamp(g.u, -half, half);
 
@@ -1528,7 +1563,7 @@ export class Game {
       for (const c of this.crates) if (c.hp > 0 && Math.abs(c.def.u - g.u) < 2.3 && Math.abs(c.def.z - g.z) < 1.5) this.breakCrate(c);
       if (units.barrier && g.z < units.barrier.z0 + 1.2) this.onBridge(99, g.u, g.z);
       for (const b of this.bosses) {
-        if (b.hp <= 0 || g.hp <= 0 || Math.hypot(b.def.u - g.u, b.z - g.z) > b.target.r + 1) continue;
+        if (b.hp <= 0 || g.hp <= 0 || Math.hypot(b.u - g.u, b.z - g.z) > b.target.r + 1) continue;
         const punch = Math.round((g.kind === 'golem' ? 100 : 60) * this.mods.champion);
         g.hp = 0;
         this.vfx.flash(lane.x(g.u, g.z), lane.y(g.z) + 2, g.z, 2.4, '#ffe9a8');
@@ -1561,7 +1596,7 @@ export class Game {
       for (const c of this.crates) if (c.hp > 0 && Math.abs(c.def.u - marble.u) < 2.4 && Math.abs(c.def.z - marble.next) < 1.6) this.breakCrate(c);
       if (units.barrier && marble.next < units.barrier.z0 + 0.8) this.onBridge(2, marble.u, marble.next);
       for (const b of this.bosses) {
-        if (b.hp <= 0 || Math.hypot(b.def.u - marble.u, b.z - marble.next) > b.target.r + 1.2) continue;
+        if (b.hp <= 0 || Math.hypot(b.u - marble.u, b.z - marble.next) > b.target.r + 1.2) continue;
         this.hitBoss(b, 35, marble.u, marble.next, 2);
       }
       if (this.spark >= 1) {
@@ -1612,7 +1647,7 @@ export class Game {
       units.enemies.hp[i] -= damage;
       if (Math.random() < 0.35) this.burst(units.enemies.u[i], units.enemies.z[i], 0.4, 2, MONSTER_BITS, 7, 0.24);
     });
-    for (const b of this.bosses) if (bossDamage && b.hp > 0 && Math.hypot(b.def.u - u, b.z - z) < r + b.target.r) this.hitBoss(b, bossDamage, u, z, 2);
+    for (const b of this.bosses) if (bossDamage && b.hp > 0 && Math.hypot(b.u - u, b.z - z) < r + b.target.r) this.hitBoss(b, bossDamage, u, z, 2);
     this.vfx.flash(this.lane.x(u, z), this.lane.y(z) + 0.8, z, r * 0.75, '#ffb347');
     this.ringAt(u, z, r * 1.25, '#ffe0a0', 0.4);
     this.burst(u, z, 0.5, 16, ['#ffb91a', '#ff7a14', '#ffffff'], 9, 0.3);
@@ -1687,11 +1722,13 @@ export class Game {
       if (!g.state.active) continue;
       g.model.group.position.set(lane.x(g.state.u, g.state.z), lane.y(g.state.z), g.state.z);
       g.model.update(dt);
+      const hazard = g.def.color === 'hazard';
+      g.model.setCovered(!hazard && this.gates.some((h) => h.def.color === 'hazard' && h.state.active && h.state.z === g.state.z && Math.abs(h.state.u - g.state.u) < (h.state.w + 1.2) / 2));
     }
     for (const c of this.crates) if (c.hp > 0) c.model.update(dt, t + c.def.u);
     for (const b of this.bosses) {
       if (b.hp <= 0) continue;
-      const x = lane.x(b.def.u, b.z);
+      const x = lane.x(b.u, b.z);
       const y = lane.y(b.z);
       const anger = b.phase === 2 ? 1.08 : 1;
       b.model.group.position.set(x, y, b.z);

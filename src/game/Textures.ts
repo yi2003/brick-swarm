@@ -39,6 +39,8 @@ const GLYPHS: Record<string, string> = {
   '9': 'M.15 .9C.41 .74 .52 .56 .52 .36C.52 .02 .09 .02 .09 .35C.09 .62 .45 .62 .51 .38',
   '+': 'M.3 .26V.78M.04 .52H.56',
   '×': 'M.08 .32L.5 .74M.5 .32L.08 .74',
+  '−': 'M.04 .52H.56',
+  '÷': 'M.04 .52H.56M.3 .24V.25M.3 .79V.8',
 };
 
 export function drawGlyphs(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, height: number, fill: string, outline?: string, weight = 0.19) {
@@ -132,7 +134,7 @@ export function rugTexture(colors: string[], seed: number) {
 }
 
 /** Lane floors: one tile covers the full lane width and 8 units of length. */
-export function floorTexture(kind: 'planks' | 'sticks' | 'plate' | 'blocks', seed: number) {
+export function floorTexture(kind: 'planks' | 'sticks' | 'plate' | 'blocks' | 'tiles' | 'playfield' | 'moon', seed: number) {
   const [c, ctx] = canvas(1024, 1024);
   const r = rng(seed);
   if (kind === 'plate') {
@@ -158,6 +160,80 @@ export function floorTexture(kind: 'planks' | 'sticks' | 'plate' | 'blocks', see
         ctx.arc(x, y, s * 0.27, 3.4, 5.2);
         ctx.stroke();
       }
+    return texture(c, 'repeat');
+  }
+  if (kind === 'tiles') {
+    const n = 6;
+    const s = 1024 / n;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        ctx.fillStyle = (i + j) % 2 ? '#fdf6e6' : '#a9dcd3';
+        ctx.fillRect(i * s, j * s, s, s);
+        ctx.fillStyle = `rgba(90,60,30,${r() * 0.05})`;
+        ctx.fillRect(i * s, j * s, s, s);
+        ctx.strokeStyle = 'rgba(255,255,255,.7)';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(i * s + 9, j * s + 9, s - 18, s - 18);
+        ctx.strokeStyle = 'rgba(120,96,70,.45)';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(i * s, j * s, s, s);
+      }
+    return texture(c, 'repeat');
+  }
+  if (kind === 'playfield') {
+    ctx.fillStyle = '#8fd0ea';
+    ctx.fillRect(0, 0, 1024, 1024);
+    // Sunburst panels, lane arrows and score lamps, like the printed board of a pinball table.
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 ? '#a7dcf0' : '#7fc4e2';
+      ctx.fillRect(i * 128, 0, 128, 1024);
+    }
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [x, color] of [[200, '#fff3b8'], [512, '#ffd6e8'], [824, '#fff3b8']] as const)
+      for (let k = 0; k < 3; k++) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 26;
+        ctx.beginPath();
+        ctx.moveTo(x - 62, 250 + k * 86);
+        ctx.lineTo(x, 190 + k * 86);
+        ctx.lineTo(x + 62, 250 + k * 86);
+        ctx.stroke();
+      }
+    for (let i = 0; i < 9; i++) {
+      const x = 96 + i * 104;
+      const y = 720 + Math.abs(i - 4) * 34;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, y, 34, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = ['#ffcf2e', '#ff7fb5', '#7de0a8'][i % 3];
+      ctx.beginPath();
+      ctx.arc(x, y, 24, 0, 7);
+      ctx.fill();
+    }
+    return texture(c, 'repeat');
+  }
+  if (kind === 'moon') {
+    ctx.fillStyle = '#cfd6e6';
+    ctx.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 700; i++) {
+      ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,255,.25)' : 'rgba(110,120,160,.16)';
+      ctx.beginPath();
+      ctx.arc(r() * 1024, r() * 1024, 2 + r() * 9, 0, 7);
+      ctx.fill();
+    }
+    for (let i = 0; i < 15; i++) {
+      const size = 26 + r() * 74;
+      // Kept clear of the edges so a crater is never cut where the tile repeats.
+      const x = size + r() * (1024 - size * 2);
+      const y = size + r() * (1024 - size * 2);
+      for (const [d, k, color] of [[0, 1.16, '#e6ebf5'], [5, 1, '#aab4cd'], [9, 0.8, '#bcc5da']] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(x + d * 0.4, y + d, size * k, size * k * 0.86, 0, 0, 7);
+        ctx.fill();
+      }
+    }
     return texture(c, 'repeat');
   }
   const tones = { planks: ['#f3d9ad', '#eccd9b', '#f6e0ba'], sticks: ['#f4dcb0', '#efd09c', '#f8e6c4', '#e9c48c'], blocks: ['#f0cf9c', '#e6bd84', '#f5dcb2'] }[kind];

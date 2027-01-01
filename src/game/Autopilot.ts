@@ -1,7 +1,10 @@
 import type { Game } from './Game';
+import { propU } from './Gadgets';
 import { MODES } from './Modes';
 import type { ModeId } from './Modes';
 import { boostAt } from './UnitSystem';
+
+const CROWD_CONTROL = new Set<string>(['magnet', 'laser']);
 
 /** Plays the way a decent player would: walk a straight line up the lane in the mind, count what it earns, aim there. */
 export class Autopilot {
@@ -88,8 +91,14 @@ export class Autopilot {
     for (const w of level.walls) if (Math.abs(u - w.u) < 0.55) return 0;
     // Prefer lanes with live TNT / bounce pads when the front is still distant.
     for (const p of game.props) {
-      if (!p.alive) continue;
-      if (Math.abs(p.def.u - u) < 1.2 && front < -16) worth += p.def.kind === 'tnt' ? 8 : p.def.kind === 'bounce' ? 3 : 2;
+      if (!p.alive || Math.abs(propU(p.def, game.clock + 1.5) - u) >= 1.2) continue;
+      const ready = p.cool <= 0 && p.active <= 0;
+      if (p.def.kind === 'tnt' && front < -16) worth += 8;
+      else if (p.def.kind === 'bounce' && front < -16) worth += 3;
+      else if (p.def.kind === 'switch' && front < -16) worth += 2;
+      // Crowd control is worth its bricks once the swarm is within its reach.
+      else if (CROWD_CONTROL.has(p.def.kind) && ready && game.clock > 8 && front > p.def.z - 6 && game.units.enemies.n > 30) worth += 14;
+      else if (p.def.kind === 'toaster' && ready && game.clock > 6) worth += 5;
     }
     // Only hunt outposts once a real swarm exists — early chase walks into red gates empty-handed.
     if (game.units.strength > 50 || game.clock > 18) {
@@ -107,6 +116,14 @@ export class Autopilot {
         return calm ? (worth * 60) / Math.sqrt(c.hp) + 4 - i * 0.1 : 0.5;
       }
       if (z < front && front > -10) break;
+      for (const p of game.props) {
+        // A portal carries the walk to its far end, past the gates between.
+        if (p.def.kind !== 'portal' || Math.abs(p.def.z - z) > step / 2 || Math.abs(propU(p.def, game.clock + t) - u) > 0.8) continue;
+        u = p.def.toU ?? u;
+        z = p.def.toZ ?? z;
+        game.gates.forEach((g, i) => void (g.state.z > z && seen.add(i)));
+        worth *= 1.6;
+      }
       game.gates.forEach((g, i) => {
         if (!g.state.active || seen.has(i) || g.state.z < z || Math.abs(game.gateU(i, t) - u) > g.state.w / 2 - 0.2) return;
         seen.add(i);

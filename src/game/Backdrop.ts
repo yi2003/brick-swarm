@@ -51,6 +51,11 @@ export const LOOKS: Record<Biome, Look> = {
   canyon: { sun: '#ffcf96', sunPower: 2.7, sky: '#ffe3cf', ground: '#a55f3c', fill: 0.58, desk: ['#a8693a', '#59290d'], fence: ['#ff8a1c', '#12a594', '#ffc91f'], wall: '#7a45d6' },
   // Warm attic boards under cool window light; glow-stick fence colours.
   attic: { sun: '#ffd7b8', sunPower: 2.35, sky: '#d7e4ff', ground: '#8d6a45', fill: 0.5, desk: ['#9a6a3d', '#4d2a12'], fence: ['#7CFC9A', '#FF6AD5', '#54cdfa', '#ffcf2e'], wall: '#b48cff' },
+  // Morning light on a pale butcher-block counter.
+  kitchen: { sun: '#fff0cf', sunPower: 2.6, sky: '#e8f6ff', ground: '#d8b98c', fill: 0.58, desk: ['#dcb98a', '#a87743'], fence: ['#ff7a5c', '#fff6e2', '#54c6d8', '#fff6e2'], wall: '#ffc21a' },
+  // A dim games room, with the table itself kept bright so dark monsters still stand out.
+  arcade: { sun: '#ffe6f2', sunPower: 2.5, sky: '#d9ccff', ground: '#6a4a8a', fill: 0.6, desk: ['#5b4690', '#2b1d52'], fence: ['#ff4fa0', '#ffffff', '#ffcf2e', '#ffffff'], wall: '#ffcf2e' },
+  moon: { sun: '#fff4e0', sunPower: 2.45, sky: '#c8d6ff', ground: '#5a6090', fill: 0.62, desk: ['#3f4a80', '#1e2450'], fence: ['#54cdfa', '#ffffff', '#9b5cff', '#ffffff'], wall: '#ff9d14' },
 };
 
 export const SUN_OFFSET = [-13, 27, 11] as const;
@@ -258,6 +263,61 @@ const props: Record<string, Prop> = {
   },
 };
 
+Object.assign(props, {
+  /** A plate of toast and a jam jar. */
+  breakfast() {
+    return solid((k) => {
+      k.cylinder(4.2, 3.4, 0.5, '#ffffff', { y: 0.25 }, 44);
+      k.cylinder(3.3, 3.3, 0.06, '#bfe3ee', { y: 0.52 }, 44);
+      for (let i = 0; i < 3; i++) {
+        k.brick(3.2, 0.55, 3, '#c97a34', -0.5 + i * 0.4, 0.5 + i * 0.5, -0.4 + i * 0.2, { pitch: 0, ry: i * 0.5, bevel: 0.2 });
+        k.brick(2.7, 0.58, 2.5, '#f6d08a', -0.5 + i * 0.4, 0.5 + i * 0.5, -0.4 + i * 0.2, { pitch: 0, ry: i * 0.5, bevel: 0.16 });
+      }
+      k.cylinder(1.5, 1.5, 2.8, '#d8324a', { x: 5.6, y: 1.4, z: 1.6 }, 30);
+      k.cylinder(1.6, 1.6, 0.6, '#ffe9b8', { x: 5.6, y: 3, z: 1.6 }, 30);
+    }, matte);
+  },
+  /** Stacks of arcade tokens. */
+  tokens(seed: number) {
+    const r = rng(seed);
+    return solid((k) => {
+      for (let s = 0; s < 5; s++) {
+        const n = 2 + Math.floor(r() * 7);
+        const x = (r() - 0.5) * 8;
+        const z = (r() - 0.5) * 6;
+        for (let i = 0; i < n; i++) k.cylinder(1.25, 1.25, 0.32, i % 2 ? '#ffcf2e' : '#e0a010', { x: x + (r() - 0.5) * 0.2, y: 0.18 + i * 0.35, z: z + (r() - 0.5) * 0.2 }, 28);
+      }
+    });
+  },
+  /** A joystick and two fat buttons. */
+  joystick() {
+    return solid((k) => {
+      k.brick(7.5, 1.4, 5, '#2b2f4a', 0, 0, 0, { pitch: 0, bevel: 0.3 });
+      k.cylinder(0.3, 0.3, 2.8, '#dfe7f0', { x: -2, y: 2.6, rz: 0.15 }, 14);
+      k.add(new SphereGeometry(1, 22, 16), '#e8453c', { x: -2.2, y: 4.2 });
+      k.cylinder(0.85, 0.85, 0.5, '#54cdfa', { x: 1, y: 1.6, z: 0.7 }, 24);
+      k.cylinder(0.85, 0.85, 0.5, '#ffcf2e', { x: 2.7, y: 1.6, z: -0.5 }, 24);
+    });
+  },
+  rocket() {
+    return solid((k) => {
+      k.cylinder(1.7, 1.9, 6, '#ffffff', { y: 4.4 }, 32);
+      k.cylinder(0, 1.7, 3, '#e8453c', { y: 8.9 }, 32);
+      k.cylinder(1.95, 1.95, 0.5, '#ffcf2e', { y: 2 }, 32);
+      k.cylinder(0.7, 0.7, 0.2, '#54cdfa', { y: 5.6, z: 1.78, rx: Math.PI / 2 }, 24);
+      for (let i = 0; i < 4; i++) k.brick(0.4, 3, 2.2, '#2f7df6', Math.sin(i * 1.571) * 2.5, 0, Math.cos(i * 1.571) * 2.5, { pitch: 0, ry: i * 1.571 });
+    });
+  },
+  planet(seed: number) {
+    const c = ['#ffb04a', '#62d0b0', '#ff7f9f', '#7d8bff'][seed % 4];
+    return solid((k) => {
+      k.add(new SphereGeometry(3, 32, 22), c, { y: 3.4 });
+      k.add(new TorusGeometry(4.3, 0.3, 8, 52), '#fff0c4', { y: 3.4, rx: 1.25, ry: 0.3 });
+      k.cylinder(1, 1.6, 0.8, '#aeb9c9', { y: 0.4 }, 24);
+    });
+  },
+} satisfies Record<string, Prop>);
+
 /** [prop, x, z, turn, scale] */
 type Placement = [keyof typeof props, number, number, number, number];
 
@@ -282,6 +342,18 @@ const LAYOUTS: Record<Biome, Placement[]> = {
     ['boxes', -16.5, -6, 0.2, 1.05], ['boxes', 16.8, -38, -0.4, 1.15], ['tape', -17.2, -40, 0.5, 1], ['bricks', 17.5, -8, 0.3, 0.95], ['books', 31, -20, -0.4, 1.25],
     ['boxes', -32, -18, 0.6, 1.35], ['ball', 38, -44, 0, 1.45], ['crayons', 24, -2, 0.4, 1.1], ['pencils', -28, -3, 0.8, 1.05], ['mug', -44, -44, 0.2, 1.35],
     ['boxes', -12, -58, 0.3, 1.3], ['blocks', 12, -60, 0.5, 1.25], ['tape', 42, -12, 0, 1.1],
+  ],
+  kitchen: [
+    ['breakfast', -19.5, -12, 0.3, 1], ['mug', 17.5, -7, -0.5, 1.1], ['breakfast', 20, -34, 2.2, 1.05], ['succulent', -17, -36, 0, 1.15], ['mug', -31, -30, 1, 1.3], ['books', 33, -16, 0.3, 1.1],
+    ['breakfast', -36, -4, 1.2, 1.2], ['breakfast', 42, -46, 0.5, 1.3], ['mug', 12, -60, 0.2, 1.2], ['succulent', -12, -60, 0, 1.3], ['ruler', 29, 0, 0.3, 1.1],
+  ],
+  arcade: [
+    ['tokens', -17.5, -6, 0, 0.9], ['joystick', 18.5, -9, -0.3, 1], ['tokens', 18, -28, 1, 1], ['ball', -18, -38, 0, 1.1], ['joystick', -21, -22, 0.5, 1], ['tokens', 31, -44, 0.4, 1.3],
+    ['ball', 36, -20, 0.5, 1.4], ['tokens', -36, -34, 2, 1.3], ['joystick', -38, -4, 0.2, 1.2], ['tokens', -11, -60, 0, 1.2], ['tokens', 12, -61, 1, 1.2],
+  ],
+  moon: [
+    ['planet', -18.5, -9, 0, 0.9], ['rocket', 18, -33, 0, 1], ['planet', 19, -6, 0.6, 0.8], ['rocket', -18.5, -36, 0.4, 1.05], ['blocks', 30, -18, 0.3, 1.2], ['planet', -33, -22, 0.2, 1.5],
+    ['rocket', 38, -46, 0, 1.4], ['bricks', -28, -2, 0, 1.2], ['planet', 42, -4, 1, 1.3], ['planet', -10, -61, 0, 1.2], ['rocket', 13, -61, 0, 1.1],
   ],
 };
 
@@ -316,6 +388,15 @@ function bank(near: number, far: number, wobble: number) {
   return new ShapeGeometry(s);
 }
 
+const RUGS = {
+  track: ['#f6e7cd', '#69b7c9', '#f6e7cd', '#ef8f6b'],
+  canyon: ['#f3dcc0', '#8a6bd1', '#f3dcc0', '#f0a24a'],
+  attic: ['#e8d5b5', '#7a5a9a', '#e8d5b5', '#54cdfa'],
+  kitchen: ['#fff8ea', '#f0836a', '#fff8ea', '#ffd27a'],
+  arcade: ['#4a3a86', '#ff6ab0', '#4a3a86', '#3fb8d8'],
+  moon: ['#333d78', '#5866b0', '#333d78', '#8a6bd1'],
+};
+
 function buildTabletop(biome: Biome) {
   const scene = new Scene();
   const look = LOOKS[biome];
@@ -334,9 +415,9 @@ function buildTabletop(biome: Biome) {
     flat(new Mesh(bank(-6.4, -30.6, 1), new MeshStandardMaterial({ color: '#e9fbff', roughness: 0.8 })), 0.16);
     flat(new Mesh(bank(-7, -30, 1), new MeshPhysicalMaterial({ map: riverTexture(), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05 })), 0.24);
   }
-  if (biome === 'track' || biome === 'canyon' || biome === 'attic') {
+  if (biome !== 'desk' && biome !== 'river') {
     const weave = rugTexture(
-      biome === 'track' ? ['#f6e7cd', '#69b7c9', '#f6e7cd', '#ef8f6b'] : biome === 'canyon' ? ['#f3dcc0', '#8a6bd1', '#f3dcc0', '#f0a24a'] : ['#e8d5b5', '#7a5a9a', '#e8d5b5', '#54cdfa'],
+      RUGS[biome],
       5,
     );
     weave.repeat.set(4.5, 5);

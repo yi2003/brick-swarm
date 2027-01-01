@@ -192,6 +192,53 @@ export class AudioEngine {
     this.tone('triangle', 420, 900, 0.1, 0.12, 0.02);
   }
 
+  /** Toaster: spring twang, then the bell. */
+  toast() {
+    if (!this.ready('toast', 0.2)) return;
+    this.tone('triangle', 160, 520, 0.14, 0.3);
+    this.hiss('bandpass', 1400, 2600, 3, 0.08, 0.2);
+    this.tone('sine', 2093, 2093, 0.9, 0.16, 0.1);
+    this.tone('sine', 4186, 4186, 0.5, 0.06, 0.1);
+  }
+
+  /** A long breath of wind from the windmill. */
+  gust() {
+    if (!this.ready('gust', 0.3)) return;
+    this.hiss('bandpass', 420, 1300, 0.8, 0.7, 0.4);
+    this.hiss('bandpass', 1300, 380, 0.8, 0.9, 0.34, 0.55);
+  }
+
+  /** Magnet: a wavering electric hum. */
+  magnet() {
+    if (!this.ready('magnet', 0.3)) return;
+    for (let i = 0; i < 6; i++) this.tone('sawtooth', i % 2 ? 110 : 138, i % 2 ? 138 : 110, 0.5, 0.09, i * 0.45, 0.05);
+    this.clack(0.5, 0);
+  }
+
+  /** Laser: a rising whine and a steady burn. */
+  laser() {
+    if (!this.ready('laser', 0.3)) return;
+    this.tone('sawtooth', 240, 1400, 0.22, 0.12);
+    this.tone('square', 880, 620, 1.4, 0.07, 0.18);
+    this.hiss('highpass', 3200, 1800, 0.7, 1.4, 0.14, 0.18);
+  }
+
+  /** Pinball bumper: a bright double bell. */
+  bumper() {
+    if (!this.ready('bumper', 0.07)) return;
+    const f = [1319, 1568, 1760][this.step++ % 3];
+    this.tone('square', f, f, 0.09, 0.07);
+    this.tone('sine', f * 2, f * 2, 0.16, 0.08, 0.03);
+    this.tone('triangle', 200, 120, 0.05, 0.22);
+  }
+
+  /** One brick through a portal. */
+  warp() {
+    if (!this.ready('warp', 0.09)) return;
+    this.tone('sine', 380, 1180, 0.16, 0.14);
+    this.tone('sine', 1180, 560, 0.18, 0.09, 0.1);
+  }
+
   /** Harsh warning sting when a red hazard gate eats bricks. */
   hazard() {
     if (!this.ready('hazard', 0.12)) return;

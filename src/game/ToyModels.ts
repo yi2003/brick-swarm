@@ -242,7 +242,7 @@ function bossMaterial() {
 }
 
 export function buildBoss(def: BossDef): BossModel {
-  const model = { trex, gorilla, dragon }[def.kind](!!def.crown);
+  const model = { trex, gorilla, dragon, crab, robot, squid }[def.kind](!!def.crown);
   model.group.scale.setScalar(def.scale);
   model.height *= def.scale;
   return model;
@@ -464,6 +464,204 @@ function dragon(crown = false): BossModel {
       head.rotation.y = Math.sin(t * 1.2) * 0.3;
       jaw.rotation.x = 0.1 + roar * 0.6 + Math.max(0, Math.sin(t * 4)) * 0.2;
       tail.rotation.y = Math.sin(t * 1.9) * 0.4;
+    },
+  };
+}
+
+/** Kitchen boss: a crab wearing a skillet, snapping egg-whisk claws. */
+function crab(crown = false): BossModel {
+  const mat = bossMaterial();
+  const group = new Group();
+  const R = '#f0532d';
+  const D = '#b8321a';
+  const P = '#3b4250';
+  const legs: { m: Mesh; s: number; i: number }[] = [];
+  for (const s of [-1, 1])
+    for (let i = 0; i < 3; i++) {
+      const m = part(group, s * 1.7, 1.5, 0.9 - i * 0.95, (k) => {
+        k.brick(1.3, 0.42, 0.5, D, s * 0.55, 0, 0, { pitch: 0.42, rz: s * 0.35 });
+        k.brick(0.42, 1.7, 0.42, R, s * 1.2, -1.5, 0, { pitch: 0 });
+        k.brick(0.5, 0.25, 0.6, '#ffe2c0', s * 1.2, -1.5, 0.08, { pitch: 0 });
+      }, mat);
+      legs.push({ m, s, i });
+    }
+  const body = part(group, 0, 1.5, 0, (k) => {
+    k.brick(3.6, 0.9, 2.7, D, 0, -0.35, 0, { pitch: 0 });
+    k.brick(4.1, 1.2, 2.9, R, 0, 0.45, 0);
+    k.brick(2.6, 0.6, 0.3, '#ffd9b0', 0, -0.2, 1.42, { pitch: 0 });
+    for (const x of [-0.5, 0, 0.5]) k.cylinder(0.13, 0, 0.34, '#ffffff', { x, y: 0.28, z: 1.6 }, 5);
+    // The skillet, with a fried egg inside it.
+    k.cylinder(2.25, 1.95, 0.6, P, { y: 1.98, z: -0.15 }, 34);
+    k.cylinder(1.98, 1.98, 0.06, '#1f242e', { y: 2.3, z: -0.15 }, 34);
+    k.brick(0.5, 0.3, 2.2, '#8d5528', 0, 1.85, -3.2, { pitch: 0 });
+    k.cylinder(1.35, 1.4, 0.14, '#fffaf0', { x: 0.15, y: 2.38, z: -0.1 }, 22);
+    k.cylinder(0.5, 0.6, 0.3, '#ffc21a', { x: 0.25, y: 2.56, z: -0.05 }, 20);
+    if (crown) for (let i = 0; i < 6; i++) k.brick(0.34, 0.7, 0.34, GOLD, Math.cos(i * 1.047) * 2.05, 2.2, Math.sin(i * 1.047) * 2.05 - 0.15, { pitch: 0.3 });
+  }, mat);
+  const stalks = [-1, 1].map((s) =>
+    part(body, s * 0.75, 1.3, 1.3, (k) => {
+      k.cylinder(0.16, 0.2, 1.1, R, { y: 0.55 }, 10);
+      k.brick(0.72, 0.72, 0.5, '#ffffff', 0, 1, 0.05, { pitch: 0 });
+      k.brick(0.32, 0.42, 0.14, '#141019', -s * 0.06, 1.1, 0.35, { pitch: 0, bevel: 0.02 });
+      k.brick(0.82, 0.2, 0.6, D, 0, 1.68, 0.05, { pitch: 0.4, rz: -s * 0.25 });
+    }, mat),
+  );
+  const claws = [-1, 1].map((s) => {
+    const arm = part(body, s * 2.2, 0.6, 1, (k) => {
+      k.brick(0.8, 0.7, 1.5, D, s * 0.3, -0.3, 0.5, { pitch: 0.4, ry: s * 0.4 });
+      k.brick(1.6, 1.15, 1.3, R, s * 0.75, -0.35, 1.7);
+      k.brick(0.55, 0.9, 1.25, R, s * 0.3, -0.25, 2.7, { pitch: 0.45 });
+      for (let i = 0; i < 3; i++) k.brick(0.18, 0.2, 0.24, '#ffffff', s * 0.62, 0.05, 2.45 + i * 0.35, { pitch: 0 });
+    }, mat);
+    const pincer = part(arm, s * 1.2, 0.1, 2.2, (k) => k.brick(0.55, 0.9, 1.35, '#ff8a4a', 0, -0.35, 0.65, { pitch: 0.45 }), mat);
+    return { arm, pincer, s };
+  });
+  return {
+    group,
+    height: crown ? 5.4 : 5,
+    colors: [R, P, '#ffc21a', '#fffaf0'],
+    update(t, { roar, hurt }) {
+      mat.emissiveIntensity = hurt * 0.16;
+      body.position.y = 1.5 + Math.abs(Math.sin(t * 5)) * 0.14;
+      body.rotation.z = Math.sin(t * 2.5) * 0.05;
+      for (const { m, s, i } of legs) m.rotation.z = s * Math.max(0, Math.sin(t * 9 + i * 2.1 + s)) * 0.32;
+      stalks.forEach((m, i) => (m.rotation.x = Math.sin(t * 2 + i * 1.4) * 0.16 - roar * 0.35));
+      for (const { arm, pincer, s } of claws) {
+        arm.rotation.x = -0.1 - roar * 0.9 + Math.sin(t * 2.2 + s) * 0.14;
+        pincer.rotation.y = s * (0.25 + Math.max(0, Math.sin(t * (5 + roar * 14) + s)) * 0.45);
+      }
+    },
+  };
+}
+
+/** Arcade boss: a tin robot with a slot machine for a chest. */
+function robot(crown = false): BossModel {
+  const mat = bossMaterial();
+  const group = new Group();
+  const B = '#2ba7b8';
+  const W = '#eef3f8';
+  const M = '#ff4fa0';
+  const feet = [-1, 1].map((s) =>
+    part(group, s * 1.05, 0, 0, (k) => {
+      k.brick(1.3, 0.55, 2, '#3d4a7a', 0, 0, 0.15, { pitch: 0.44 });
+      k.brick(0.75, 1.3, 0.8, W, 0, 0.5, 0, { pitch: 0 });
+    }, mat),
+  );
+  const torso = part(group, 0, 1.7, 0, (k) => {
+    k.brick(2.7, 0.5, 1.8, '#3d4a7a', 0, 0, 0, { pitch: 0 });
+    k.brick(3.5, 2.5, 2.2, B, 0, 0.45, 0);
+    k.brick(2.9, 1.3, 0.25, '#ffcf2e', 0, 1.2, 1.1, { pitch: 0 });
+    k.brick(2.6, 1, 0.1, '#241a3a', 0, 1.35, 1.22, { pitch: 0, bevel: 0.02 });
+    for (const x of [-1, 0, 1]) k.cylinder(0.17, 0.17, 0.12, M, { x: x * 0.9, y: 0.85, z: 1.14, rx: Math.PI / 2 }, 12);
+    // Pull lever.
+    k.cylinder(0.09, 0.09, 1.3, W, { x: 2, y: 2.9, z: 0.2, rz: -0.2 }, 8);
+    k.add(new SphereGeometry(0.3, 14, 10), '#e8453c', { x: 2.14, y: 3.6, z: 0.2 });
+  }, mat);
+  const reels = [-1, 0, 1].map((x) =>
+    part(torso, x * 0.82, 1.85, 1.05, (k) => {
+      // Six faces of bright bricks, so a turning reel flickers between prizes.
+      ['#ffffff', '#e8453c', '#ffffff', '#ffcf2e', '#ffffff', '#3cb962'].forEach((c, i) => {
+        const a = (i * Math.PI) / 3;
+        k.brick(0.68, 0.36, 0.14, c, 0, Math.sin(a) * 0.34 - 0.18, Math.cos(a) * 0.34, { pitch: 0, rx: -a, bevel: 0.03 });
+      });
+    }, mat),
+  );
+  const arms = [-1, 1].map((s) =>
+    part(torso, s * 2.1, 2.3, 0.1, (k) => {
+      k.brick(0.95, 0.85, 1.1, M, 0, -0.3, 0, { pitch: 0.45 });
+      for (let i = 0; i < 4; i++) k.cylinder(0.3, 0.3, 0.26, i % 2 ? '#aeb9c9' : W, { y: -0.45 - i * 0.3 }, 14);
+      k.brick(1, 0.75, 1.1, B, 0, -2.25, 0.1, { pitch: 0.45 });
+      for (const d of [-0.32, 0.32]) k.brick(0.28, 0.6, 0.7, '#ffcf2e', d, -2.75, 0.3, { pitch: 0 });
+    }, mat),
+  );
+  const head = part(torso, 0, 3.2, 0, (k) => {
+    k.cylinder(0.45, 0.5, 0.3, '#aeb9c9', { y: 0 }, 16);
+    k.brick(2.2, 1.3, 1.6, W, 0, 0.15, 0);
+    k.brick(1.9, 0.6, 0.15, '#241a3a', 0, 0.65, 0.8, { pitch: 0, bevel: 0.03 });
+    for (const x of [-0.45, 0.45]) k.cylinder(0.24, 0.24, 0.12, '#7dffce', { x, y: 0.95, z: 0.92, rx: Math.PI / 2 }, 16);
+    for (let i = 0; i < 5; i++) k.brick(0.2, 0.22, 0.1, i % 2 ? M : '#ffcf2e', -0.5 + i * 0.25, 0.28, 0.82, { pitch: 0, bevel: 0.02 });
+    for (const s of [-1, 1]) k.cylinder(0.3, 0.3, 0.3, M, { x: s * 1.2, y: 0.8, rz: Math.PI / 2 }, 16);
+    if (crown) for (const x of [-0.75, -0.25, 0.25, 0.75]) k.brick(0.34, 0.55, 0.34, GOLD, x, 1.5, 0.1, { pitch: 0.3 });
+    else k.cylinder(0.06, 0.06, 0.8, '#aeb9c9', { y: 1.9 }, 8);
+  }, mat);
+  return {
+    group,
+    height: crown ? 7 : 6.9,
+    colors: [B, W, M, '#ffcf2e'],
+    update(t, { roar, hurt }) {
+      mat.emissiveIntensity = hurt * 0.16;
+      const w = Math.sin(t * 3.4);
+      feet[0].position.y = Math.max(0, w) * 0.3;
+      feet[1].position.y = Math.max(0, -w) * 0.3;
+      torso.rotation.z = w * 0.04;
+      torso.position.y = 1.7 + Math.abs(w) * 0.06;
+      // The reels only race while it calls up monsters.
+      reels.forEach((m, i) => (m.rotation.x = roar > 0.05 ? t * (17 + i * 5) : Math.round(t * 0.5 + i) * (Math.PI / 3)));
+      head.rotation.y = Math.sin(t * 1.3) * 0.35 * (1 - roar);
+      head.position.y = 3.2 + roar * 0.3;
+      arms[0].rotation.x = w * 0.35 - roar * 1.9;
+      arms[1].rotation.x = -w * 0.35 - roar * 1.9;
+    },
+  };
+}
+
+/** Moon boss: a space squid in a bubble helmet. */
+function squid(crown = false): BossModel {
+  const mat = bossMaterial();
+  const group = new Group();
+  const C = '#ff5f9e';
+  const D = '#c22f78';
+  const T = '#ffd0e2';
+  const tentacles = Array.from({ length: 8 }, (_, i) => {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    const root = new Group();
+    root.position.set(Math.sin(a) * 1.3, 1.5, Math.cos(a) * 1.1);
+    root.rotation.y = a;
+    group.add(root);
+    const upper = part(root, 0, 0, 0, (k) => {
+      k.brick(0.8, 0.6, 1.3, i % 2 ? C : D, 0, -0.35, 0.5, { pitch: 0.4, rx: 0.5 });
+    }, mat);
+    const lower = part(upper, 0, -0.7, 1.1, (k) => {
+      k.brick(0.62, 0.5, 1.3, i % 2 ? D : C, 0, -0.45, 0.45, { pitch: 0.4, rx: 0.1 });
+      k.brick(0.45, 0.36, 0.7, T, 0, -0.4, 1.35, { pitch: 0.4, rx: -0.5 });
+    }, mat);
+    return { upper, lower, i };
+  });
+  const head = part(group, 0, 1.9, 0, (k) => {
+    k.brick(2.5, 0.8, 2.2, D, 0, -0.4, 0);
+    k.brick(3, 1.7, 2.6, C, 0, 0.35, 0);
+    k.brick(2.4, 1.1, 2.1, C, 0, 2, -0.05);
+    k.brick(1.5, 0.7, 1.4, D, 0, 3.05, -0.1);
+    eyes(k, 0.72, 0.85, 1.35, 0.85);
+    k.brick(0.8, 0.28, 0.14, '#5e0f38', 0, 0.45, 1.34, { pitch: 0, bevel: 0.03 });
+    for (const [x, y] of [[-1.1, 2.4], [0.9, 2.7], [0.3, 2.2]]) k.cylinder(0.22, 0.22, 0.1, T, { x, y, z: 1.02, rx: Math.PI / 2 }, 14);
+    // Collar of the helmet.
+    k.add(new TorusGeometry(2.05, 0.24, 10, 40), '#e6ecf5', { y: 0.15, rx: Math.PI / 2 });
+    for (const s of [-1, 1]) k.cylinder(0.34, 0.34, 0.5, '#ffcf2e', { x: s * 2.1, y: 0.2, rz: Math.PI / 2 }, 16);
+    if (crown) {
+      k.cylinder(0.95, 0.95, 0.35, GOLD, { y: 3.95, z: -0.1 }, 20);
+      for (let i = 0; i < 6; i++) k.brick(0.3, 0.55, 0.3, GOLD, Math.cos(i * 1.047) * 0.78, 4.05, Math.sin(i * 1.047) * 0.78 - 0.1, { pitch: 0.28 });
+    }
+  }, mat);
+  const glass = new Mesh(new SphereGeometry(2.35, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.56), new MeshPhysicalMaterial({ color: '#d8f4ff', transparent: true, opacity: 0.16, roughness: 0.05, clearcoat: 1, depthWrite: false }));
+  glass.position.y = 0.75;
+  glass.scale.y = 1.25;
+  head.add(glass);
+  return {
+    group,
+    height: crown ? 6.9 : 6.2,
+    colors: [C, D, T, '#e6ecf5'],
+    update(t, { roar, hurt }) {
+      mat.emissiveIntensity = hurt * 0.16;
+      // It floats, so the whole toy bobs rather than steps.
+      head.position.y = 1.9 + Math.sin(t * 1.9) * 0.28 + roar * 0.4;
+      head.rotation.z = Math.sin(t * 1.3) * 0.07;
+      head.rotation.x = -roar * 0.25;
+      for (const { upper, lower, i } of tentacles) {
+        upper.rotation.x = Math.sin(t * 2.6 + i * 0.9) * 0.24 - roar * 0.9;
+        lower.rotation.x = Math.sin(t * 2.6 + i * 0.9 - 0.9) * 0.4 - roar * 0.5;
+        upper.rotation.y = Math.sin(t * 1.7 + i) * 0.16;
+      }
     },
   };
 }
@@ -746,7 +944,8 @@ const GATE_COLORS = {
 };
 const labels = new Map<string, CanvasTexture>();
 
-function label(text: string) {
+/** Number textures, drawn once each and kept between levels. */
+export function label(text: string) {
   let t = labels.get(text);
   if (!t) labels.set(text, (t = labelTexture(text)));
   return t;
@@ -801,17 +1000,18 @@ export class GateModel {
           float band = smoothstep(0.35, 0.5, abs(fract((vUv.x + vUv.y * 0.6) * 1.6 - uTime * 0.45) - 0.5));
           float warn = uHazard * smoothstep(0.42, 0.5, abs(fract((vUv.x * 4.0 - vUv.y * 2.0) - uTime * 0.7) - 0.5));
           vec3 c = mix(uColor * (0.85 + band * 0.25), vec3(1.0, 0.82, 0.12), warn * 0.55) + rim * 0.3 + uPulse * 0.1;
-          gl_FragColor = vec4(c, clamp(0.72 + rim * 0.2 + uPulse * 0.1 + warn * 0.08, 0.0, 0.95));
+          gl_FragColor = vec4(c, clamp(0.72 + rim * 0.2 + uPulse * 0.1 + warn * 0.08 + uHazard * 0.25, 0.0, 0.97));
           #include <colorspace_fragment>
         }`,
     });
     const film3 = new Mesh(new PlaneGeometry(w - 0.4, h), this.film);
     film3.position.y = h / 2;
-    film3.renderOrder = 5;
+    // A hazard slides across other gates: it is drawn after them and nearly solid, or the two numbers run together.
+    film3.renderOrder = hazard ? 7 : 5;
     this.text = new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
     this.sign = new Mesh(new PlaneGeometry(4.4, 2.2), this.text);
     this.sign.position.set(0, h * 0.52, 0.12);
-    this.sign.renderOrder = 6;
+    this.sign.renderOrder = hazard ? 8 : 6;
     lean.add(film3, this.sign);
     this.setValue(def.value);
   }
@@ -824,6 +1024,11 @@ export class GateModel {
 
   hit() {
     this.pulse = Math.min(1, this.pulse + 0.35);
+  }
+
+  /** Hides the number while a hazard slides over it, so the two never read as one. */
+  setCovered(on: boolean) {
+    this.sign.visible = !on;
   }
 
   /** Soft emissive pulse for temporary summon gates. */

@@ -1,9 +1,12 @@
 import { Group, MathUtils, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 import type { Object3D } from 'three';
+import { buildGadget, buildPortalExit, gadgetNeed, isGadget } from './Gadgets';
+import type { GadgetKind } from './Gadgets';
 import { Kit } from './Kit';
 import { plastic } from './ToyModels';
 
-export type PropKind = 'tnt' | 'switch' | 'bounce';
+/** TNT, switch and bounce pad live here; the later levels' toys are in Gadgets.ts. */
+export type PropKind = 'tnt' | 'switch' | 'bounce' | GadgetKind;
 
 export interface PropDef {
   kind: PropKind;
@@ -15,6 +18,15 @@ export interface PropDef {
   boostHalf?: number;
   /** Bounce: vertical kick and forward shove. */
   kick?: number;
+  /** Gadgets: bricks to fill the counter, when the kind's usual number does not suit. */
+  need?: number;
+  /** Syrup pool or spinner arm radius. */
+  r?: number;
+  /** Gadgets that drift from side to side. */
+  slide?: { amp: number; period: number; phase?: number };
+  /** Portal: where bricks come out. */
+  toU?: number;
+  toZ?: number;
 }
 
 export interface ArenaProp {
@@ -27,6 +39,24 @@ export interface ArenaProp {
   /** Bounce pad cooldown so one brick doesn't retrigger forever. */
   cool: number;
   hitFlash: number;
+  /** Where it is now; differs from def.u only for sliding gadgets. */
+  u: number;
+  /** Countdown to going off; a portal counts travellers up instead. */
+  left: number;
+  /** Seconds a gadget stays on. */
+  active: number;
+  /** Steps until a laser hurts bosses again. */
+  tick: number;
+  /** Spinner arm angle and speed. */
+  angle: number;
+  spin: number;
+  /** Countdown value on the sign. */
+  shown: number;
+  /** Moving pieces of a gadget by name, looked up once. */
+  parts: Record<string, Object3D | undefined>;
+  fields: Mesh<RingGeometry, MeshBasicMaterial>[];
+  /** A portal's far end, placed separately. */
+  exit: Object3D | null;
 }
 
 function part(parent: Group, build: (k: Kit) => void) {
@@ -80,8 +110,16 @@ export function buildBounce(): Group {
 }
 
 export function buildProp(def: PropDef): ArenaProp {
-  const model = def.kind === 'tnt' ? buildTnt() : def.kind === 'switch' ? buildSwitch(false) : buildBounce();
-  return { def, model, alive: true, on: false, cool: 0, hitFlash: 0 };
+  const { kind } = def;
+  const model = isGadget(kind) ? buildGadget({ ...def, kind }) : kind === 'tnt' ? buildTnt() : kind === 'switch' ? buildSwitch(false) : buildBounce();
+  const parts: ArenaProp['parts'] = {};
+  const fields: ArenaProp['fields'] = [];
+  model.traverse((o) => {
+    if (o.name === 'field') fields.push(o as ArenaProp['fields'][number]);
+    else if (o.name) parts[o.name] = o;
+  });
+  const exit = kind === 'portal' ? buildPortalExit() : null;
+  return { def, model, alive: true, on: false, cool: 0, hitFlash: 0, u: def.u, left: gadgetNeed(def), active: 0, tick: 0, angle: 0.4, spin: 1.1, shown: -1, parts, fields, exit };
 }
 
 /** Red danger ring used as a boss attack telegraph on the lane. */

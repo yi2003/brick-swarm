@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShadowMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShadowMaterial, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import type { Look } from './Backdrop';
 import { Kit } from './Kit';
@@ -20,10 +20,10 @@ export class LevelScene {
 
   constructor(private readonly level: LevelDef, private readonly lane: Lane, look: Look) {
     const { biome } = level;
-    const floor = { desk: 'planks', river: 'sticks', track: 'plate', canyon: 'blocks', attic: 'planks' } as const;
+    const floor = { desk: 'planks', river: 'sticks', track: 'plate', canyon: 'blocks', attic: 'planks', kitchen: 'tiles', arcade: 'playfield', moon: 'moon' } as const;
     const gap = level.drawbridge;
-    const mat = new MeshStandardMaterial({ map: floorTexture(floor[biome], 3), roughness: biome === 'track' ? 0.35 : 0.62 });
-    const deep = biome === 'canyon';
+    const mat = new MeshStandardMaterial({ map: floorTexture(floor[biome], 3), roughness: biome === 'track' || biome === 'arcade' ? 0.35 : 0.62 });
+    const deep = biome === 'canyon' || biome === 'arcade' || biome === 'kitchen';
     if (gap) {
       this.ribbon(NEAR_Z, gap.z0, (z) => -lane.halfAt(z), (z) => lane.halfAt(z), 0, deep, mat);
       this.ribbon(gap.z1, FAR_Z, (z) => -lane.halfAt(z), (z) => lane.halfAt(z), 0, deep, mat);
@@ -41,6 +41,9 @@ export class LevelScene {
     if (biome === 'canyon') this.buildCanyon();
     if (biome === 'track') this.buildRailway();
     if (biome === 'attic') this.buildAttic();
+    if (biome === 'kitchen') this.buildKitchen();
+    if (biome === 'arcade') this.buildArcade();
+    if (biome === 'moon') this.buildMoon();
 
     // Catches live shadows on top of the baked desk picture.
     const catcher = new Mesh(new PlaneGeometry(40, 66), new ShadowMaterial({ color: '#3a1c08', opacity: 0.38 }));
@@ -262,6 +265,90 @@ export class LevelScene {
       for (const s of [-1, 1]) k.brick(0.55, 0.45, 18, '#8d5a30', s * 6.5, 4.2, -28, { pitch: 0, bevel: 0.08 });
       k.brick(14, 0.4, 0.55, '#8d5a30', 0, 4.4, -20, { pitch: 0, bevel: 0.08 });
     }, matte);
+  }
+
+  /** Pancake stacks, milk cartons and spoons stand along the counter. */
+  private buildKitchen() {
+    const r = rng(57);
+    this.solid((k) => {
+      for (const s of [-1, 1])
+        for (let z = 0, i = 0; z > -44; z -= 5.4, i++) {
+          const x = s * (this.lane.halfAt(z) + 2.1);
+          const kind = (i + (s > 0 ? 1 : 0)) % 3;
+          if (kind === 0) {
+            k.cylinder(1.75, 1.5, 0.18, '#ffffff', { x, y: 0.1, z }, 30);
+            const n = 4 + Math.floor(r() * 3);
+            for (let j = 0; j < n; j++) k.cylinder(1.3, 1.3, 0.3, j % 2 ? '#e9ad5c' : '#d48a3a', { x: x + (r() - 0.5) * 0.2, y: 0.36 + j * 0.32, z: z + (r() - 0.5) * 0.2 }, 26);
+            k.brick(0.6, 0.25, 0.6, '#ffe680', x, 0.2 + n * 0.32, z, { pitch: 0, ry: r() * 2 });
+          } else if (kind === 1) {
+            const c = ['#54a8e0', '#ff7f9f', '#62bd72'][Math.floor(r() * 3)];
+            k.brick(1.5, 2.3, 1.5, '#ffffff', x, 0, z, { pitch: 0, bevel: 0.08 });
+            k.brick(1.54, 0.8, 1.54, c, x, 0.7, z, { pitch: 0, bevel: 0.04 });
+            for (const d of [-1, 1]) k.brick(1.5, 0.12, 1, c, x, 2.5, z + d * 0.36, { pitch: 0, bevel: 0.03, rx: d * 0.75 });
+            k.brick(1.5, 0.4, 0.12, '#ffffff', x, 2.85, z, { pitch: 0, bevel: 0.03 });
+          } else {
+            // A bowl of berries.
+            k.cylinder(1.5, 0.85, 1, '#ffb347', { x, y: 0.5, z }, 30);
+            for (let j = 0; j < 9; j++) {
+              const a = j * 2.4;
+              k.add(new SphereGeometry(0.36, 10, 8), j % 3 ? '#d8324a' : '#4c5fd0', { x: x + Math.cos(a) * 0.3 * Math.sqrt(j), y: 1.1, z: z + Math.sin(a) * 0.3 * Math.sqrt(j) });
+            }
+          }
+        }
+    }, matte);
+  }
+
+  /** Cabinet rails with score lamps, and slingshots at the near corners. */
+  private buildArcade() {
+    const lamps = ['#ff4fa0', '#ffcf2e', '#54cdfa', '#7CFC9A'];
+    this.solid((k) => {
+      for (const s of [-1, 1])
+        for (let z = 2.5, i = 0; z > -44; z -= 1.7, i++) {
+          const x = s * (this.lane.halfAt(z) + 1);
+          const top = this.lane.y(z) + 0.7;
+          k.brick(1.3, top, 1.72, i % 2 ? '#5a3fa8' : '#6a4cc0', x, 0, z, { pitch: 0, bevel: 0.05 });
+          k.cylinder(0.3, 0.3, 0.22, lamps[i % 4], { x, y: top + 0.1, z }, 16);
+        }
+    });
+    // A marquee behind the chest.
+    const y = this.lane.y(SPAWN_Z);
+    this.solid((k) => {
+      for (const s of [-1, 1]) k.brick(0.7, y + 5.2, 0.7, '#3d2a7a', s * 8.6, 0, SPAWN_Z - 5.6, { pitch: 0 });
+      for (let i = 0; i < 9; i++) k.cylinder(0.42, 0.42, 0.3, lamps[i % 4], { x: -7 + i * 1.75, y: y + 5.5, z: SPAWN_Z - 5.2, rx: Math.PI / 2 }, 18);
+      k.brick(17.6, 1.7, 0.5, '#ff4fa0', 0, y + 4.6, SPAWN_Z - 5.6, { pitch: 0.55 });
+    });
+  }
+
+  /** Struts hold the track over the rug; little rockets, flags and moon rocks line it. */
+  private buildMoon() {
+    const r = rng(71);
+    this.solid((k) => {
+      for (let z = 1; z > -44; z -= 5)
+        for (const s of [-1, 1]) {
+          const x = this.lane.x(s * (this.lane.halfAt(z) - 0.6), z);
+          const h = this.lane.y(z) - 0.4;
+          k.cylinder(0.24, 0.24, h, '#aeb9c9', { x, y: h / 2, z }, 12);
+          k.cylinder(0.7, 0.8, 0.2, '#ffcf2e', { x, y: 0.1, z }, 18);
+        }
+      for (const s of [-1, 1])
+        for (let z = -2, i = 0; z > -44; z -= 6.2, i++) {
+          const x = this.lane.x(s * (this.lane.halfAt(z) + 2), z);
+          const kind = (i + (s > 0 ? 2 : 0)) % 3;
+          if (kind === 0) {
+            k.cylinder(0.75, 0.85, 2.2, '#ffffff', { x, y: 1.5, z }, 22);
+            k.cylinder(0, 0.75, 1.2, '#e8453c', { x, y: 3.2, z }, 22);
+            k.cylinder(0.32, 0.32, 0.1, '#54cdfa', { x, y: 1.9, z: z + 0.8, rx: Math.PI / 2 }, 16);
+            for (let j = 0; j < 3; j++) k.brick(0.2, 1, 0.9, '#2f7df6', x + Math.sin(j * 2.1) * 0.95, 0.1, z + Math.cos(j * 2.1) * 0.95, { pitch: 0, ry: j * 2.1 });
+          } else if (kind === 1) {
+            for (let j = 0; j < 4; j++) k.brick(0.8 + r(), 0.6 + r() * 0.9, 0.8 + r(), ['#b6bfd4', '#98a3bf', '#d3daea'][j % 3], x + (r() - 0.5) * 1.6, 0, z + (r() - 0.5) * 1.8, { pitch: 0, bevel: 0.18, ry: r() * 3 });
+          } else {
+            // A ringed planet on a stand.
+            k.cylinder(0.12, 0.5, 1.4, '#aeb9c9', { x, y: 0.7, z }, 12);
+            k.add(new SphereGeometry(0.95, 22, 16), ['#ffb04a', '#7d8bff', '#62d0b0'][i % 3], { x, y: 2.2, z });
+            k.add(new TorusGeometry(1.4, 0.12, 8, 36), '#ffe9b8', { x, y: 2.2, z, rx: 1.2, ry: 0.3 });
+          }
+        }
+    });
   }
 
   private buildDrawbridge(z0: number, z1: number, hp: number) {

@@ -1,10 +1,11 @@
 /**
  * Crate rewards: barrel kits, airstrike, golem, Level-3 toys (mend / drum / spring),
- * plus Level-4 marble and Level-5 beacon.
+ * plus Level-4 marble and Level-5 beacon. Mend, spring and triple come back in Levels 6, 7 and 8.
  */
 export type Reward = 'twin' | 'triple' | 'jet' | 'golem' | 'mend' | 'drum' | 'spring' | 'marble' | 'beacon';
-export type BossKind = 'trex' | 'gorilla' | 'dragon';
-export type Biome = 'desk' | 'river' | 'track' | 'canyon' | 'attic';
+export type BossKind = 'trex' | 'gorilla' | 'dragon' | 'crab' | 'robot' | 'squid';
+export type BossAttack = 'slam' | 'boulder' | 'shock';
+export type Biome = 'desk' | 'river' | 'track' | 'canyon' | 'attic' | 'kitchen' | 'arcade' | 'moon';
 export type { PropDef, PropKind } from './ArenaProps';
 import type { PropDef } from './ArenaProps';
 export type { TowerDef } from './Towers';
@@ -74,9 +75,13 @@ export interface BossDef {
   crown?: boolean;
   /** Lane units per second towards the cannon. */
   advance?: number;
+  /** Steps from side to side, so the crowd has to be steered after it. */
+  sway?: { amp: number; period: number };
   /** Most damage per second the crowd can do, which sets how long the fight lasts. */
   melt: number;
   roarEvery: number;
+  /** Attacks in the order it uses them. Without it the boss picks by its place in the level and repeats one in phase 2. */
+  attacks?: BossAttack[];
   /** Monsters per roar once the fight is 40 s old; earlier roars bring fewer. */
   minions: number;
 }
@@ -90,13 +95,15 @@ export interface WaveDef {
 
 export interface LevelDef {
   name: string;
+  /** One line under the start hint that explains the level's own toys. */
+  tip?: string;
   biome: Biome;
   lane: LaneShape;
   walls: WallDef[];
   gates: GateDef[];
   crates: CrateDef[];
   boosts: BoostDef[];
-  /** Shootable toy props: TNT barrels, track switches, bounce pads. */
+  /** Toys on the lane, at most two a level. From level 4 on, every level has ones no other level uses. */
   props?: PropDef[];
   /** Destructible enemy brick outposts that reinforce waves ahead of the boss. */
   towers?: TowerDef[];
@@ -234,6 +241,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     name: 'Playroom Canyon',
+    tip: 'fill the windmill between the gates to blow the swarm back.',
     biome: 'canyon',
     lane: {
       half: () => 7.5,
@@ -260,8 +268,8 @@ export const LEVELS: LevelDef[] = [
       { u: -5.88, z: -27.5, hp: 46, reward: 'golem' },
     ],
     boosts: [{ u0: 4.35, u1: 7.4, z0: -12, z1: -28, speed: 1.55, rapid: 1.18 }],
-    // Bounce right after the bridge — one clear arena beat.
-    props: [{ kind: 'bounce', u: 0, z: -12.2, kick: 1.3 }],
+    // Behind two rows of gates, where a swarm can spare the bricks; in front of them each one costs twenty.
+    props: [{ kind: 'windmill', u: 0, z: -23.8 }],
     towers: [{ u: 0, z: -31.2, hp: 95, reinforce: 8, every: 8, scale: 0.9 }],
     drawbridge: { z0: -7, z1: -10.5, hp: 5 },
     bosses: [
@@ -281,6 +289,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     name: 'Glow-Stick Attic',
+    tip: 'fill the magnet to drag monsters off your path.',
     biome: 'attic',
     lane: {
       half: (z) => 7.1 - 1.55 * smooth(-7, -13, z) + 1.35 * smooth(-17, -21, z) - 1.25 * smooth(-26, -31, z) + 1.6 * smooth(-35, -39, z),
@@ -310,8 +319,8 @@ export const LEVELS: LevelDef[] = [
       { u: -5.5, z: -28.5, hp: 48, reward: 'golem' },
     ],
     boosts: [{ u0: -7.0, u1: -3.2, z0: -6, z1: -30, speed: 1.7, rapid: 1.18 }],
-    // One switch on the open right pocket.
-    props: [{ kind: 'switch', u: 5.2, z: -15.5, boostHalf: 2.3 }],
+    // The magnet pulls the swarm into the open right pocket, off the yellow and red gates.
+    props: [{ kind: 'magnet', u: 5.3, z: -15 }],
     towers: [{ u: 0, z: -32.5, hp: 90, reinforce: 6, every: 10, scale: 0.92 }],
     bosses: [
       { kind: 'trex', name: 'Attic Hatchling', hp: 145, melt: 18, u: -4.4, z: -34, scale: 0.66, advance: 0.24, roarEvery: 11, minions: 7 },
@@ -327,5 +336,137 @@ export const LEVELS: LevelDef[] = [
     ],
     loop: 12,
     enemyStrip: { u0: -5.8, u1: 5.8, z0: -5, z1: -30 },
+  },
+  {
+    name: 'Pancake Counter',
+    tip: 'load the toaster to fling golden bricks over the gates.',
+    biome: 'kitchen',
+    lane: {
+      half: (z) => 7.4 - 0.9 * smooth(-19, -23, z) + 0.9 * smooth(-29, -33, z),
+      center: (z) => 1.1 * Math.sin(((z + 2) * Math.PI * 2) / 44) * smooth(0, -5, z),
+      height: (z) => 0.6 + 1.5 * smooth(-7, -13, z),
+    },
+    walls: [{ u: 0, z0: -8, z1: -19 }],
+    // From here on hazards get a row of their own, so they never cover another gate's number.
+    gates: [
+      { u: -3.4, z: -10.5, w: 3.1, op: 'mul', value: 3, color: 'yellow', slide: { amp: 0.8, period: 5.2 } },
+      { u: 2.6, z: -10.5, w: 3, op: 'add', value: 2, color: 'blue' },
+      { u: 0, z: -14.2, w: 3, op: 'sub', value: 6, color: 'hazard', slide: { amp: 3.6, period: 4.2, phase: 0.4 } },
+      { u: -3.4, z: -18, w: 3, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.9, period: 6, phase: 2 } },
+      { u: 2.9, z: -18, w: 2.8, op: 'add', value: 3, color: 'blue', slide: { amp: 1.2, period: 5 }, upgrade: { every: 110, max: 4 } },
+      { u: 0, z: -27.5, w: 3.2, op: 'mul', value: 6, color: 'red', slide: { amp: 3.2, period: 6.6, phase: 1 } },
+    ],
+    crates: [
+      { u: -5.8, z: -14.5, hp: 14, reward: 'twin' },
+      { u: 5.7, z: -19.5, hp: 20, reward: 'mend' },
+      { u: -5, z: -30, hp: 46, reward: 'golem' },
+    ],
+    boosts: [],
+    props: [
+      { kind: 'toaster', u: 5.7, z: -9 },
+      { kind: 'syrup', u: 0, z: -23, r: 2.9 },
+    ],
+    towers: [{ u: 3.4, z: -32, hp: 95, reinforce: 8, every: 8.5, scale: 0.9 }],
+    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1020, melt: 29, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 9 }, attacks: ['slam', 'shock', 'slam', 'boulder'], roarEvery: 7, minions: 72 }],
+    waves: [
+      { at: 3.5, n: 16, over: 6 },
+      { at: 13, n: 66, over: 8, brutes: 2 },
+      { at: 25, n: 180, over: 10, brutes: 4 },
+      { at: 38, n: 310, over: 11, brutes: 7 },
+      { at: 52, n: 400, over: 12, brutes: 10 },
+    ],
+    loop: 11.5,
+    enemyStrip: { u0: -4.2, u1: 4.2, z0: -4, z1: -21 },
+  },
+  {
+    name: 'Pinball Alley',
+    tip: 'bounce bricks off the bumper for a jackpot.',
+    biome: 'arcade',
+    lane: { half: () => 7.6, height: (z) => 0.5 + 4.2 * smooth(6, -50, z) },
+    walls: [{ u: 4.5, z0: -4, z1: -27 }],
+    gates: [
+      { u: -2.5, z: -10, w: 2.7, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.3, period: 4.6 } },
+      { u: 2.6, z: -10, w: 2.7, op: 'add', value: 1, color: 'blue' },
+      { u: -1, z: -14, w: 2.9, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.2, period: 3.6 } },
+      { u: -1.2, z: -18.5, w: 3, op: 'mul', value: 5, color: 'yellow', slide: { amp: 3, period: 5.4, phase: 1.5 } },
+      // The plunger lane: one generous gate for anyone who gives up the middle.
+      { u: 6.05, z: -18.5, w: 2.6, op: 'add', value: 4, color: 'blue', upgrade: { every: 60, max: 6 } },
+      { u: -1, z: -27, w: 3.1, op: 'mul', value: 6, color: 'red', slide: { amp: 3.4, period: 6.3, phase: 3 } },
+    ],
+    crates: [
+      { u: 6.05, z: -10, hp: 12, reward: 'twin' },
+      { u: -6, z: -17, hp: 24, reward: 'spring' },
+      { u: 6.05, z: -28, hp: 44, reward: 'golem' },
+    ],
+    boosts: [{ u0: 4.5, u1: 7.6, z0: -3, z1: -27, speed: 1.8, rapid: 1.2 }],
+    props: [
+      { kind: 'bumper', u: -0.6, z: -22.8, slide: { amp: 3.6, period: 7 } },
+      { kind: 'spinner', u: 0, z: -31.5, r: 2.9 },
+    ],
+    towers: [{ u: -5, z: -32, hp: 95, reinforce: 8, every: 8.5, scale: 0.88 }],
+    bosses: [
+      { kind: 'robot', name: 'Tilt Bot', hp: 170, melt: 19, u: 4.6, z: -34, scale: 0.66, advance: 0.22, roarEvery: 11, minions: 9 },
+      // The only main boss that walks: a slow crowd lets it reach the cannon.
+      { kind: 'robot', name: 'Jackpot Robot', hp: 1100, melt: 28, u: 0, z: -39.8, scale: 1.4, main: true, crown: true, advance: 0.07, attacks: ['slam', 'shock'], roarEvery: 7, minions: 106 },
+    ],
+    waves: [
+      { at: 3.5, n: 16, over: 6 },
+      { at: 13, n: 80, over: 8, brutes: 2 },
+      { at: 25, n: 245, over: 10, brutes: 4 },
+      { at: 38, n: 425, over: 11, brutes: 7 },
+      { at: 50, n: 550, over: 12, brutes: 10 },
+      // Steering well wins before this one lands; a cannon that never moves is still here.
+      { at: 61, n: 760, over: 11, brutes: 16 },
+    ],
+    loop: 9,
+    enemyStrip: { u0: -4.6, u1: 4, z0: -4, z1: -27 },
+  },
+  {
+    name: 'Moonbase Finale',
+    tip: 'the portal skips the red gates. Fill the dish to fire a laser.',
+    biome: 'moon',
+    lane: {
+      half: (z) => 7.4 - 0.9 * smooth(-20, -24, z) + 1 * smooth(-30, -35, z),
+      // Straight from halfway on, so the laser flies true.
+      center: (z) => 2.1 * Math.sin(((z + 1) * Math.PI * 2) / 26) * smooth(0, -5, z) * (1 - smooth(-13, -20, z)),
+      height: (z) => 1.5 + 1.1 * smooth(-6, -14, z),
+    },
+    walls: [{ u: 3.9, z0: -13, z1: -24 }],
+    gates: [
+      { u: -3, z: -9, w: 3, op: 'mul', value: 3, color: 'yellow', slide: { amp: 1.5, period: 5 } },
+      { u: 2.6, z: -9, w: 3, op: 'add', value: 3, color: 'blue' },
+      { u: 0, z: -15, w: 3, op: 'sub', value: 6, color: 'hazard', slide: { amp: 2.3, period: 3.4 } },
+      { u: -1.9, z: -18.5, w: 2.8, op: 'mul', value: 4, color: 'yellow', slide: { amp: 2.2, period: 5.6, phase: 2 } },
+      { u: 2, z: -18.5, w: 2.6, op: 'add', value: 2, color: 'blue' },
+      { u: -0.6, z: -22, w: 3, op: 'div', value: 2, color: 'hazard', slide: { amp: 2.6, period: 4.1, phase: 1 } },
+      { u: -1.8, z: -28, w: 3.2, op: 'mul', value: 7, color: 'red', slide: { amp: 2.4, period: 6.4, phase: 1 } },
+      { u: 3.9, z: -28, w: 2.8, op: 'add', value: 4, color: 'blue', slide: { amp: 1.3, period: 5, phase: 2 } },
+    ],
+    crates: [
+      { u: -5.7, z: -13.5, hp: 20, reward: 'triple' },
+      { u: 5.6, z: -22, hp: 26, reward: 'marble' },
+      { u: -4.9, z: -29.5, hp: 48, reward: 'golem' },
+    ],
+    boosts: [],
+    props: [
+      { kind: 'portal', u: 0, z: -12, slide: { amp: 3.2, period: 7 }, toU: -1, toZ: -25.5 },
+      { kind: 'laser', u: 5.6, z: -16.5 },
+    ],
+    towers: [{ u: 3.8, z: -32, hp: 100, reinforce: 8, every: 8.5, scale: 0.9 }],
+    bosses: [
+      { kind: 'squid', name: 'Star Pup', hp: 170, melt: 19, u: -4.4, z: -34, scale: 0.66, advance: 0.2, roarEvery: 11, minions: 9 },
+      { kind: 'squid', name: 'Captain Squid', hp: 1320, melt: 30, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 11 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 98 },
+    ],
+    waves: [
+      { at: 3.5, n: 16, over: 6 },
+      { at: 13, n: 76, over: 8, brutes: 2 },
+      { at: 25, n: 208, over: 10, brutes: 4 },
+      { at: 37, n: 335, over: 11, brutes: 8 },
+      { at: 50, n: 450, over: 12, brutes: 11 },
+      // As on Pinball Alley, only a slow game meets this one.
+      { at: 60, n: 850, over: 11, brutes: 16 },
+    ],
+    loop: 9.5,
+    enemyStrip: { u0: -4.3, u1: 3.4, z0: -4, z1: -24 },
   },
 ];

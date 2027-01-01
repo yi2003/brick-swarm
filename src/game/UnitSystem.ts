@@ -52,6 +52,18 @@ export interface Target {
   active: boolean;
 }
 
+/** A sticky patch on the lane; the numbers multiply walking speed inside it. */
+export interface SlowZone {
+  u: number;
+  z: number;
+  r: number;
+  friend: number;
+  enemy: number;
+}
+
+/** Soldiers higher than this are in flight and cannot be touched; bounces and gate hops stay below it. */
+const FLIGHT = 1.7;
+
 export interface UnitEvents {
   gate(gate: number, made: number, u: number, z: number): void;
   clash(u: number, z: number, big: boolean): void;
@@ -305,6 +317,7 @@ export class UnitSystem {
   gates: GateState[] = [];
   blocks: Block[] = [];
   targets: Target[] = [];
+  slows: SlowZone[] = [];
   /** Friends and monsters both stop here until the drawbridge drops. */
   barrier: { z0: number; z1: number } | null = null;
   /** Where the cannon stands; monsters head for it at the end. */
@@ -346,6 +359,7 @@ export class UnitSystem {
     this.gates = [];
     this.blocks = [];
     this.targets = [];
+    this.slows = [];
     this.barrier = null;
     this.overflow = 0;
     this.cheer = 'none';
@@ -443,7 +457,7 @@ export class UnitSystem {
     for (let i = 0; i < born; i++) {
       const u0 = f.u[i];
       const z0 = f.z[i];
-      const speed = FRIEND_SPEED * this.friendSpeed;
+      const speed = FRIEND_SPEED * this.friendSpeed * slowAt(this.slows, u0, z0, 'friend');
       let vu = this.enemies.pull(f, i, -1);
       let vz = -speed * Math.max(boostAt(this.level.boosts, u0, z0), boostAt(this.extraBoosts, u0, z0));
       const t = this.nearestTarget(u0, z0);
@@ -506,7 +520,7 @@ export class UnitSystem {
       if (z0 > -10) vu = Math.max(-4.5, Math.min(4.5, (this.cannonU - u0) * 2));
       e.vu[i] += (vu - e.vu[i]) * Math.min(1, dt * 4);
       e.u[i] += (e.vu[i] * 0.7 + e.ku[i]) * dt;
-      const speed = (e.big[i] ? 0.72 : 1) * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25) * this.enemyPace;
+      const speed = (e.big[i] ? 0.72 : 1) * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25) * this.enemyPace * slowAt(this.slows, u0, z0, 'enemy');
       e.z[i] = Math.max(SPAWN_Z - 1.5, z0 + (speed + e.kz[i]) * dt);
       this.settle(e, i, dt, drag);
       for (const k of this.blocks) {
@@ -651,7 +665,7 @@ export class UnitSystem {
           const cell = r * COLS + c;
           for (let k = f.start[cell]; k < f.start[cell + 1]; k++) {
             const j = f.items[k];
-            if (f.hp[j] <= 0) continue;
+            if (f.hp[j] <= 0 || f.y[j] > FLIGHT) continue;
             const du = f.u[j] - e.u[i];
             const dz = f.z[j] - e.z[i];
             if (du * du + dz * dz > reach * reach) continue;
@@ -782,5 +796,10 @@ export class UnitSystem {
 
 export function boostAt(boosts: BoostDef[], u: number, z: number) {
   for (const b of boosts) if (u > b.u0 && u < b.u1 && z < b.z0 && z > b.z1) return b.speed;
+  return 1;
+}
+
+function slowAt(zones: SlowZone[], u: number, z: number, side: 'friend' | 'enemy') {
+  for (const s of zones) if ((u - s.u) ** 2 + (z - s.z) ** 2 < s.r * s.r) return s[side];
   return 1;
 }

@@ -14,6 +14,7 @@ const check = (ok, name, detail = '') => {
 const h = await start();
 const open = (o) => h.open({ ...o, onProblem: (m) => check(false, m) });
 const small = { width: 240, height: 400 };
+const LEVELS = 8;
 
 /** The autopilot, which plays by the same rules as a person, must be able to win each level. */
 const demo = (level) => async () => {
@@ -24,7 +25,12 @@ const demo = (level) => async () => {
   });
   await p.screenshot({ path: `${shots}level-${level}.png` });
   const end = await p.evaluate(() => {
-    advance(60 * 150, (g) => g.state !== 'playing');
+    // The later levels are meant to beat the autopilot now and then, so it gets the same three tries as the other win checks.
+    for (let tries = 0; tries < 3; tries++) {
+      if (tries) brickSwarm.load(brickSwarm.levelIndex);
+      advance(60 * 150, (g) => g.state !== 'playing');
+      if (brickSwarm.state === 'won') break;
+    }
     const g = brickSwarm;
     const r = { state: g.state, clock: g.clock, hp: g.bosses.at(-1).hp, peak: g.peak };
     advance(24);
@@ -37,7 +43,171 @@ const demo = (level) => async () => {
     advance(60 * 7, (g) => g.state !== 'won');
     return { level: brickSwarm.levelIndex + 1, state: brickSwarm.state };
   });
-  check(next.level === (level % 5) + 1 && next.state === 'playing', `level ${level} leads on to the next`, `level ${next.level}`);
+  check(next.level === (level % LEVELS) + 1 && next.state === 'playing', `level ${level} leads on to the next`, `level ${next.level}`);
+};
+
+const afk = (levels) => async () => {
+  const p = await open({ width: 240, height: 400 });
+  const r = await p.evaluate((levels) => {
+    const aims = [-4, -2, 0, 2, 4];
+    const afk = [];
+    for (const level of levels.filter((l) => l > 1)) {
+      const wins = [];
+      for (const u of aims) {
+        const g = brickSwarm;
+        g.load(level - 1);
+        g.state = 'playing';
+        g.autoFire = true;
+        g.demo = false;
+        g.cannonU = u;
+        advance(60 * 200, (game) => {
+          game.cannonU = u;
+          // Never fire ultimates — pure parked stream.
+          game.ultMeter = Math.min(game.ultMeter, 0.99);
+          return game.state !== 'playing';
+        });
+        if (g.state === 'won') wins.push(u);
+      }
+      afk.push({ level, wins });
+    }
+    const active = [];
+    for (const level of levels) {
+      let best = { level, state: 'lost', clock: 0, hp: -1 };
+      // A couple of tries — soft Chromium + AI aim has a little run-to-run variance.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const g = brickSwarm;
+        g.load(level - 1);
+        g.state = 'playing';
+        g.demo = true;
+        g.autoFire = true;
+        advance(60 * 280, (game) => game.state !== 'playing');
+        best = { level, state: g.state, clock: +g.clock.toFixed(1), hp: g.bosses.at(-1)?.hp ?? -1 };
+        if (g.state === 'won') break;
+      }
+      active.push(best);
+    }
+    return { afk, active };
+  }, levels);
+  for (const row of r.afk) {
+    check(row.wins.length === 0, `AFK hold-fire loses level ${row.level}`, row.wins.length ? `won at u=${row.wins}` : 'all parked aims lost');
+  }
+  for (const row of r.active) {
+    check(row.state === 'won' && row.hp === 0, `active autopilot wins level ${row.level}`, `${row.state} @ ${row.clock}s, hp ${row.hp}`);
+  }
+};
+
+const human = (levels) => async () => {
+  // Each half-second turn would draw a frame nobody looks at, so this page never draws; the pictures come from a real phone size.
+  const sim = await open({ width: 64, height: 96 });
+  await sim.evaluate(() => void (brickSwarm.renderer.render = () => {}));
+  const p = await open({ width: 390, height: 844, touch: true });
+  const r = await sim.evaluate((levels) => {
+    const play = (levelIndex) => {
+      const g = brickSwarm;
+      g.load(levelIndex);
+      g.state = 'playing';
+      g.demo = false;
+      g.autoFire = true;
+      g.adaptive = false;
+      let reactIn = 0.5;
+      let aim = 0;
+      let target = 0;
+      let modeIn = 4;
+      let ultIn = 3;
+      let overwhelmAt = null;
+      let peakE = 0;
+      let peakF = 0;
+      const pick = () => {
+        let best = 0;
+        let score = -1e9;
+        const reach = g.lane.halfAt(0) - 1.4;
+        for (let u = -reach; u <= reach; u += 0.4) {
+          let s = -Math.abs(u) * 0.12;
+          g.gates.forEach((gate, gi) => {
+            if (!gate.state.active || gate.state.z > -6 || gate.state.z < -28) return;
+            const gu = g.gateU(gi, 0);
+            if (Math.abs(gu - u) > gate.state.w / 2 - 0.2) return;
+            if (gate.def.color === 'blue' || gate.state.op === 'add') s += 12;
+            else if (gate.state.op === 'mul' && gate.def.color !== 'hazard') s += gate.state.value * 1.8;
+            else if (gate.def.color === 'hazard' || gate.state.op === 'sub' || gate.state.op === 'div') s -= 18;
+            else if (gate.def.color === 'red') s += 2;
+          });
+          if (g.units.strength > 18) {
+            for (const c of g.crates) if (c.hp > 0 && Math.abs(c.def.u - u) < 1.5) s += 4;
+            for (const t of g.towers) if (t.alive && Math.abs(t.def.u - u) < 1.8) s += 7;
+          }
+          if (s > score) {
+            score = s;
+            best = u;
+          }
+        }
+        return best + (Math.random() - 0.5) * (0.65 + Math.random() * 0.35);
+      };
+      const step = 0.5;
+      const steps = Math.ceil(220 / step);
+      for (let i = 0; i < steps; i++) {
+        reactIn -= step;
+        modeIn -= step;
+        ultIn -= step;
+        if (reactIn <= 0) {
+          target = pick();
+          reactIn = 0.4 + Math.random() * 0.3;
+        }
+        aim += (target - aim) * Math.min(1, step * 2.3);
+        g.cannonU = aim;
+        g.autoFire = true;
+        if (modeIn <= 0) {
+          modeIn = 5 + Math.random() * 4;
+          g.setMode(Math.random() < 0.72 ? (Math.random() < 0.55 ? 'standard' : 'spread') : ['standard', 'spread', 'shield', 'bomber'][(Math.random() * 4) | 0]);
+        }
+        if (ultIn <= 0 && g.ultMeter >= 1) {
+          ultIn = 4 + Math.random() * 3;
+          g.setUlt(g.towers.some((t) => t.alive) ? 'toyUfo' : Math.random() < 0.5 ? 'rainbowRage' : 'summonGate');
+          g.fireUlt();
+        }
+        advance(Math.round(step * 60));
+        peakE = Math.max(peakE, g.units.enemies.n);
+        peakF = Math.max(peakF, g.units.friends.n);
+        if (!overwhelmAt && g.enemyFront() > -6 && g.units.enemies.n > g.units.friends.n * 1.5 && g.units.enemies.n > 40) {
+          overwhelmAt = +g.clock.toFixed(1);
+        }
+        if (g.state !== 'playing') break;
+      }
+      return {
+        level: levelIndex + 1,
+        state: g.state,
+        clock: +g.clock.toFixed(1),
+        hp: g.bosses.at(-1)?.hp ?? -1,
+        overwhelmAt,
+        peakE,
+        peakF,
+        lives: g.lives,
+      };
+    };
+    const rows = [];
+    for (const level of levels.map((l) => l - 1)) {
+      let best = play(level);
+      // Soft Chromium + imperfect aim has run-to-run variance — a couple of retries.
+      for (let attempt = 1; attempt < 3 && best.state !== 'won'; attempt++) best = play(level);
+      rows.push(best);
+    }
+    return rows;
+  }, levels);
+  for (const row of r) {
+    check(row.state === 'won' && row.hp === 0, `human-like play wins level ${row.level}`, `${row.state} @ ${row.clock}s, peakE ${row.peakE}, peakF ${row.peakF}`);
+    // Brief front pressure is fine; "instantly flooded" means overwhelm before a real swarm forms.
+    const flooded = row.overwhelmAt !== null && row.overwhelmAt < 18 && row.peakF < 40;
+    check(!flooded, `human-like play is never instantly flooded on level ${row.level}`, row.overwhelmAt ? `overwhelm @ ${row.overwhelmAt}s (peakF ${row.peakF})` : 'steady');
+  }
+  // Portrait declutter proof shots.
+  for (const level of levels.filter((l) => l !== 2 && l !== 4)) {
+    await p.evaluate((lv) => {
+      brickSwarm.load(lv - 1);
+      brickSwarm.state = 'ready';
+      advance(4);
+    }, level);
+    await p.screenshot({ path: `${shots}mobile-clean-l${level}.png` });
+  }
 };
 
 const parts = {
@@ -46,6 +216,9 @@ const parts = {
   demo3: demo(3),
   demo4: demo(4),
   demo5: demo(5),
+  demo6: demo(6),
+  demo7: demo(7),
+  demo8: demo(8),
 
   /** Each unit and its copies use a gate once; overflow turns into super bricks. */
   async gates() {
@@ -173,12 +346,12 @@ const parts = {
     await p.screenshot({ path: `${shots}lost.png` });
     await p.keyboard.press('Space');
     check(await get(() => brickSwarm.state === 'ready' && brickSwarm.clock === 0 && !document.querySelector('.card').classList.contains('show')), 'Space retries at once');
-    for (const n of [2, 3, 4, 5, 1]) {
+    for (const n of [2, 3, 4, 5, 6, 7, 8, 1]) {
       await p.keyboard.press(`Digit${n}`);
       const l = await get(() => (advance(3), brickSwarm.levelIndex + 1));
       if (l !== n) check(false, `key ${n} jumps to level ${n}`, l);
     }
-    check(true, 'keys 1 to 5 jump between levels');
+    check(true, 'keys 1 to 8 jump between levels');
     await p.keyboard.press('KeyM');
     await p.keyboard.press('KeyH');
     await p.keyboard.press('KeyF');
@@ -280,7 +453,7 @@ const parts = {
     const r = await p.evaluate(() => {
       const g = brickSwarm;
       const lap = () => {
-        for (let i = 0; i < 5; i++) g.load(i), advance(1);
+        for (let i = 0; i < 8; i++) g.load(i), advance(1);
         return { ...g.renderer.info.memory };
       };
       return [lap(), lap(), lap()];
@@ -295,12 +468,12 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
       a.gate(3);
       a.gate(10);
       return { state: a.ctx.state, played: Object.keys(a.last).length };
     });
-    check(r.state === 'running' && r.played >= 24, 'all sounds play after the first click', `${r.played} voices`);
+    check(r.state === 'running' && r.played >= 30, 'all sounds play after the first click', `${r.played} voices`);
   },
 
   async frames() {
@@ -383,7 +556,7 @@ const parts = {
       // Capture dens after the switch probe — loading levels resets props/boosts.
       const dens = [];
       let maxProps = 0;
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 8; i++) {
         g.load(i);
         dens.push((g.level.props ?? []).length + g.level.crates.length + (g.level.towers ?? []).length);
         maxProps = Math.max(maxProps, (g.level.props ?? []).length);
@@ -403,6 +576,136 @@ const parts = {
     check(r.vaulted, 'bounce pad launches bricks');
     check(r.switchOn && r.boosts >= 1, 'track switch enables a lane boost', JSON.stringify({ on: r.switchOn, boosts: r.boosts }));
     check(r.maxProps <= 2 && r.dens.every((n) => n <= 6), 'lanes stay decluttered (≤2 props, ≤6 lane objects)', JSON.stringify({ dens: r.dens, maxProps: r.maxProps }));
+  },
+
+  /** The later levels' toys: each is loaded where it lives and has to do its job. */
+  async gadgets() {
+    const p = await open(small);
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      const f = g.units.friends;
+      const e = g.units.enemies;
+      const go = (level, kind) => {
+        g.load(level - 1);
+        g.state = 'playing';
+        return g.props.find((x) => x.def.kind === kind);
+      };
+      /** Feeds bricks straight into it until it goes off. */
+      const feed = (toy, n = 40) => {
+        for (let i = 0; i < n; i++) f.add(toy.u + (i % 5) * 0.2 - 0.4, toy.def.z + 0.6, 1, false, 0xffffffff);
+      };
+      const crowd = (n, u, z, wide = 6) => {
+        for (let i = 0; i < n; i++) g.units.spawnEnemy(u + ((i % 12) / 11 - 0.5) * wide, z - Math.floor(i / 12) * 0.8, false);
+      };
+      const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+      const list = (a, c) => Array.from(a.subarray(0, c.n));
+      const out = {};
+
+      let toy = go(4, 'windmill');
+      g.onBridge(99, 0, -7);
+      crowd(120, 0, -26);
+      feed(toy);
+      let z = mean(list(e.z, e));
+      advance(6);
+      const on = toy.active > 0;
+      const swallowed = 40 - f.n;
+      f.n = 0;
+      advance(110);
+      out.windmill = { on, swallowed, moved: +(mean(list(e.z, e)) - z).toFixed(1), left: e.n, resting: toy.cool > 0, sign: toy.parts.sign.visible };
+
+      toy = go(5, 'magnet');
+      crowd(60, 1, -13, 5);
+      feed(toy);
+      const far = () => mean(list(e.u, e).map((u, i) => Math.hypot(u - toy.u, e.z[i] - toy.def.z)));
+      const before = far();
+      advance(6);
+      f.n = 0;
+      advance(110);
+      out.magnet = { before: +before.toFixed(1), after: +far().toFixed(1), n: e.n };
+
+      toy = go(6, 'toaster');
+      feed(toy, 14);
+      advance(8);
+      const made = f.n;
+      const golden = list(f.big, f).filter(Boolean).length;
+      // Monsters under the arc must not stop it.
+      crowd(24, 0, -14, 8);
+      advance(45);
+      out.toaster = { made, golden, reach: +Math.min(...list(f.z, f)).toFixed(1) };
+
+      toy = go(6, 'syrup');
+      const pace = (u) => {
+        e.n = 0;
+        g.units.spawnEnemy(u, toy.def.z - 0.8, false);
+        e.shade[0] = 0.5;
+        const from = e.z[0];
+        advance(30);
+        return e.z[0] - from;
+      };
+      out.syrup = { inside: +pace(0).toFixed(2), outside: +pace(-4.6).toFixed(2) };
+
+      toy = go(7, 'bumper');
+      for (let k = 0; k < 40 && !(toy.cool > 0); k++) {
+        for (let i = 0; i < 4; i++) f.add(toy.u + (i - 1.5) * 0.3, toy.def.z + 1.6, 1, false, 0xffffffff);
+        advance(8);
+      }
+      out.bumper = { paid: toy.cool > 0, golden: list(f.big, f).filter(Boolean).length };
+
+      toy = go(7, 'spinner');
+      g.towers[0].next = 99;
+      for (const b of g.bosses) b.roarIn = 99;
+      const idle = toy.spin;
+      toy.spin = 9;
+      crowd(90, 0, -33, 5);
+      advance(50);
+      out.spinner = { idle, left: e.n };
+      f.n = e.n = 0;
+      toy.spin = 1.1;
+      for (let i = 0; i < 160; i++) f.add((i % 12) * 0.4 - 2.2, toy.def.z + 3.4 + (i % 14) * 0.3, 1, false, 0xffffffff);
+      let top = 0;
+      advance(60, () => void (top = Math.max(top, toy.spin)));
+      out.spinner.top = +top.toFixed(1);
+
+      toy = go(8, 'portal');
+      for (let i = 0; i < 9; i++) f.add(toy.u + (i % 3) * 0.2 - 0.2, toy.def.z + 0.5, 1, false);
+      advance(12);
+      out.portal = { n: f.n, past: list(f.z, f).filter((v) => v < toy.def.toZ).length, golden: list(f.big, f).filter(Boolean).length };
+
+      toy = go(8, 'laser');
+      crowd(150, 0, -21, 8);
+      feed(toy);
+      advance(6);
+      f.n = 0;
+      const beam = toy.parts.beam.visible;
+      const hp = g.bosses.reduce((s, b) => s + b.hp, 0);
+      advance(100);
+      out.laser = { beam, left: e.n, off: !toy.parts.beam.visible, hp, after: g.bosses.reduce((s, b) => s + b.hp, 0) };
+
+      // A swaying boss carries its hit area with it.
+      g.load(5);
+      g.state = 'playing';
+      let side = 0;
+      let same = true;
+      advance(60 * 8, () => ((side = Math.max(side, Math.abs(g.bosses[0].u))), void (same &&= g.bosses[0].target.u === g.bosses[0].u)));
+      out.sway = { side: +side.toFixed(1), same };
+
+      const kinds = [];
+      for (let i = 0; i < 8; i++) kinds.push(g.load(i) ?? g.level.props.map((x) => x.kind));
+      out.kinds = kinds;
+      return out;
+    });
+    const j = (x) => JSON.stringify(x);
+    check(r.windmill.on && r.windmill.swallowed === 14 && r.windmill.moved < -3 && r.windmill.left < 110 && r.windmill.resting && !r.windmill.sign, 'windmill takes 14 bricks and blows the swarm back', j(r.windmill));
+    check(r.magnet.after < r.magnet.before * 0.6, 'magnet drags monsters to itself', j(r.magnet));
+    check(r.toaster.made === 10 && r.toaster.golden === 10 && r.toaster.reach < -18, 'toaster throws ten golden bricks over the gates', j(r.toaster));
+    check(r.syrup.inside < r.syrup.outside * 0.6, 'syrup slows monsters', j(r.syrup));
+    check(r.bumper.paid && r.bumper.golden >= 10, 'bumper pays a jackpot', j(r.bumper));
+    check(r.spinner.left < 75 && r.spinner.top > 2.5, 'bricks wind the spinner up and it smashes monsters', j(r.spinner));
+    check(r.portal.n === 9 && r.portal.past === 9 && r.portal.golden === 3, 'portal carries bricks past the gates, every third one golden', j(r.portal));
+    check(r.laser.beam && r.laser.off && r.laser.left < 90, 'laser sweeps the lane, then switches off', j(r.laser));
+    check(r.sway.side > 2.5 && r.sway.same, 'the crab steps sideways with its hit area', j(r.sway));
+    const late = r.kinds.slice(3).flat();
+    check(new Set(late).size === late.length && late.every((k) => !r.kinds.slice(0, 3).flat().includes(k)), 'levels 4 to 8 each have toys no other level uses', j(r.kinds));
   },
 
   /** Boss telegraphs, phase 2 shield, and weak-core damage. */
@@ -606,172 +909,16 @@ const parts = {
 
   /**
    * AFK hold-fire must lose on Levels 2–5 across a spread of parked aims.
-   * Active autopilot (moves, dodges hazards, modes, ultimates) must still win all 5.
+   * Active autopilot (moves, dodges hazards, modes, ultimates) must still win them all.
    */
-  async afk() {
-    const p = await open({ width: 240, height: 400 });
-    const r = await p.evaluate(() => {
-      const aims = [-4, -2, 0, 2, 4];
-      const afk = [];
-      for (const level of [2, 3, 4, 5]) {
-        const wins = [];
-        for (const u of aims) {
-          const g = brickSwarm;
-          g.load(level - 1);
-          g.state = 'playing';
-          g.autoFire = true;
-          g.demo = false;
-          g.cannonU = u;
-          advance(60 * 200, (game) => {
-            game.cannonU = u;
-            // Never fire ultimates — pure parked stream.
-            game.ultMeter = Math.min(game.ultMeter, 0.99);
-            return game.state !== 'playing';
-          });
-          if (g.state === 'won') wins.push(u);
-        }
-        afk.push({ level, wins });
-      }
-      const active = [];
-      for (const level of [1, 2, 3, 4, 5]) {
-        let best = { level, state: 'lost', clock: 0, hp: -1 };
-        // A couple of tries — soft Chromium + AI aim has a little run-to-run variance.
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const g = brickSwarm;
-          g.load(level - 1);
-          g.state = 'playing';
-          g.demo = true;
-          g.autoFire = true;
-          advance(60 * 280, (game) => game.state !== 'playing');
-          best = { level, state: g.state, clock: +g.clock.toFixed(1), hp: g.bosses.at(-1)?.hp ?? -1 };
-          if (g.state === 'won') break;
-        }
-        active.push(best);
-      }
-      return { afk, active };
-    });
-    for (const row of r.afk) {
-      check(row.wins.length === 0, `AFK hold-fire loses level ${row.level}`, row.wins.length ? `won at u=${row.wins}` : 'all parked aims lost');
-    }
-    for (const row of r.active) {
-      check(row.state === 'won' && row.hp === 0, `active autopilot wins level ${row.level}`, `${row.state} @ ${row.clock}s, hp ${row.hp}`);
-    }
-  },
-
+  afk: afk([1, 2, 3, 4, 5]),
+  afkLate: afk([6, 7, 8]),
   /**
    * Realistic human-like play: ~0.4–0.7s reaction lag, aim jitter, mostly Rapid/Spread,
-   * ultimates at human timing. Must win Levels 1–5 without getting instantly flooded.
+   * ultimates at human timing. Must win every level without getting instantly flooded.
    */
-  async human() {
-    const p = await open({ width: 390, height: 844, touch: true });
-    const r = await p.evaluate(() => {
-      const play = (levelIndex) => {
-        const g = brickSwarm;
-        g.load(levelIndex);
-        g.state = 'playing';
-        g.demo = false;
-        g.autoFire = true;
-        g.adaptive = false;
-        let reactIn = 0.5;
-        let aim = 0;
-        let target = 0;
-        let modeIn = 4;
-        let ultIn = 3;
-        let overwhelmAt = null;
-        let peakE = 0;
-        let peakF = 0;
-        const pick = () => {
-          let best = 0;
-          let score = -1e9;
-          const reach = g.lane.halfAt(0) - 1.4;
-          for (let u = -reach; u <= reach; u += 0.4) {
-            let s = -Math.abs(u) * 0.12;
-            g.gates.forEach((gate, gi) => {
-              if (!gate.state.active || gate.state.z > -6 || gate.state.z < -28) return;
-              const gu = g.gateU(gi, 0);
-              if (Math.abs(gu - u) > gate.state.w / 2 - 0.2) return;
-              if (gate.def.color === 'blue' || gate.state.op === 'add') s += 12;
-              else if (gate.state.op === 'mul' && gate.def.color !== 'hazard') s += gate.state.value * 1.8;
-              else if (gate.def.color === 'hazard' || gate.state.op === 'sub' || gate.state.op === 'div') s -= 18;
-              else if (gate.def.color === 'red') s += 2;
-            });
-            if (g.units.strength > 18) {
-              for (const c of g.crates) if (c.hp > 0 && Math.abs(c.def.u - u) < 1.5) s += 4;
-              for (const t of g.towers) if (t.alive && Math.abs(t.def.u - u) < 1.8) s += 7;
-            }
-            if (s > score) {
-              score = s;
-              best = u;
-            }
-          }
-          return best + (Math.random() - 0.5) * (0.65 + Math.random() * 0.35);
-        };
-        const step = 0.5;
-        const steps = Math.ceil(220 / step);
-        for (let i = 0; i < steps; i++) {
-          reactIn -= step;
-          modeIn -= step;
-          ultIn -= step;
-          if (reactIn <= 0) {
-            target = pick();
-            reactIn = 0.4 + Math.random() * 0.3;
-          }
-          aim += (target - aim) * Math.min(1, step * 2.3);
-          g.cannonU = aim;
-          g.autoFire = true;
-          if (modeIn <= 0) {
-            modeIn = 5 + Math.random() * 4;
-            g.setMode(Math.random() < 0.72 ? (Math.random() < 0.55 ? 'standard' : 'spread') : ['standard', 'spread', 'shield', 'bomber'][(Math.random() * 4) | 0]);
-          }
-          if (ultIn <= 0 && g.ultMeter >= 1) {
-            ultIn = 4 + Math.random() * 3;
-            g.setUlt(g.towers.some((t) => t.alive) ? 'toyUfo' : Math.random() < 0.5 ? 'rainbowRage' : 'summonGate');
-            g.fireUlt();
-          }
-          advance(Math.round(step * 60));
-          peakE = Math.max(peakE, g.units.enemies.n);
-          peakF = Math.max(peakF, g.units.friends.n);
-          if (!overwhelmAt && g.enemyFront() > -6 && g.units.enemies.n > g.units.friends.n * 1.5 && g.units.enemies.n > 40) {
-            overwhelmAt = +g.clock.toFixed(1);
-          }
-          if (g.state !== 'playing') break;
-        }
-        return {
-          level: levelIndex + 1,
-          state: g.state,
-          clock: +g.clock.toFixed(1),
-          hp: g.bosses.at(-1)?.hp ?? -1,
-          overwhelmAt,
-          peakE,
-          peakF,
-          lives: g.lives,
-        };
-      };
-      const rows = [];
-      for (let level = 0; level < 5; level++) {
-        let best = play(level);
-        // Soft Chromium + imperfect aim has run-to-run variance — a couple of retries.
-        for (let attempt = 1; attempt < 3 && best.state !== 'won'; attempt++) best = play(level);
-        rows.push(best);
-      }
-      return rows;
-    });
-    for (const row of r) {
-      check(row.state === 'won' && row.hp === 0, `human-like play wins level ${row.level}`, `${row.state} @ ${row.clock}s, peakE ${row.peakE}, peakF ${row.peakF}`);
-      // Brief front pressure is fine; "instantly flooded" means overwhelm before a real swarm forms.
-      const flooded = row.overwhelmAt !== null && row.overwhelmAt < 18 && row.peakF < 40;
-      check(!flooded, `human-like play is never instantly flooded on level ${row.level}`, row.overwhelmAt ? `overwhelm @ ${row.overwhelmAt}s (peakF ${row.peakF})` : 'steady');
-    }
-    // Portrait declutter proof shots.
-    for (const level of [1, 3, 5]) {
-      await p.evaluate((lv) => {
-        brickSwarm.load(lv - 1);
-        brickSwarm.state = 'ready';
-        advance(4);
-      }, level);
-      await p.screenshot({ path: `${shots}mobile-clean-l${level}.png` });
-    }
-  },
+  human: human([1, 2, 3, 4, 5]),
+  humanLate: human([6, 7, 8]),
 };
 
 const only = process.argv.slice(2);

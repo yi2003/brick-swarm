@@ -1,4 +1,5 @@
 import { LEVELS } from './LevelData';
+import type { LevelDef } from './LevelData';
 import { MODES } from './Modes';
 import type { ModeId } from './Modes';
 import { ULTIMATES } from './Ultimates';
@@ -36,6 +37,7 @@ export class Hud {
   private readonly ultFire: HTMLButtonElement;
   private readonly ultFill: HTMLElement;
   private readonly hint: HTMLElement;
+  private readonly tip: HTMLElement;
   private readonly ready: HTMLElement;
   private readonly card: HTMLElement;
   private readonly title: HTMLElement;
@@ -101,6 +103,7 @@ export class Hud {
 
     this.hint = make('div', 'hint', this.root);
     this.hint.innerHTML = '<b>Hold to fire</b><span>Drag to aim · Q W E T troops · U ultimate</span>';
+    this.tip = make('em', '', this.hint);
     this.ready = make('div', 'ready', this.root, 'Release to launch the champion!');
     this.toast = make('div', 'toast', this.root);
     this.toastTitle = make('b', '', this.toast);
@@ -114,7 +117,8 @@ export class Hud {
     this.primary.addEventListener('click', actions.primary);
   }
 
-  setLevel(i: number, boss: string) {
+  setLevel(i: number, boss: string, level: LevelDef) {
+    this.tip.textContent = level.tip ? `${level.name}: ${level.tip}` : '';
     this.badge.innerHTML = `<small>Level</small>${i + 1}`;
     this.bossName.textContent = boss;
     this.shownHp = -1;
