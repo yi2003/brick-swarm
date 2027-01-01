@@ -36,15 +36,15 @@ Also in the URL: `?level=3` starts there, `?hud=0` starts clean, `?debug` expose
 - Crates drop toys: twin/triple barrels, airstrike jet, golem, patch kit, wind-up drum, spring swarm, bowling marble (Level 4) and glow beacon (Level 5).
 - Troop modes trade rate for width, armor or blast: Rapid, Spread shotgun, Shield tanks, Bomber pierce.
 - Selectable ultimates charge from combat: **Summon Gate** (temporary ×2), **Rainbow Rage** (speed + ~2× impact), **Toy UFO** (tractor-beam abduction). Pick with the chips above the troop row; fire with ULT / `U`.
-- Levels 2–5 add **red hazard gates** (`−N` / `÷2` with warning stripes) beside blue helpers, and **enemy brick outpost towers** that reinforce until destroyed — capturing one pushes the frontline and dumps friendly reinforcements.
-- Arena props sit on the lanes: chain TNT barrels, track switches that boost a strip, and bounce pads that vault bricks into the backline.
+- Levels 2–5 add **red hazard gates** (`−N` / `÷2` with warning stripes) beside blue helpers, and **one enemy brick outpost** per level that reinforces slowly until destroyed — capturing it pushes the frontline and dumps friendly reinforcements.
+- Arena props stay sparse on purpose (≤2 per level): a TNT, track switch, or bounce pad with open wooden-track space around it so mobile portrait stays readable.
 - Bosses telegraph slam / boulder / shockwave attacks, raise a glowing shield in phase 2 (~50% HP), and expose a weak core that takes bonus damage.
 - At 1,800 soldiers the surplus turns into golden super bricks worth three each.
 - A boss can only be chipped so fast (`melt` in `LevelData.ts`). Surplus soldiers bounce off and crowd round it. Champions, golems and bombs ignore that limit.
 
 ## How it fits together
 
-- `game/LevelData.ts` holds everything about the five levels: lane shape, gates, crates, towers, waves, bosses. Balance lives here.
+- `game/LevelData.ts` holds everything about the five levels: lane shape, gates, crates, towers, waves, bosses. Spawn pacing and mobile declutter live here.
 - `game/Lane.ts`: the simulation runs in lane space (distance off the centre line, distance along it). Curves and slopes are applied only when drawing.
 - `game/UnitSystem.ts` keeps both crowds in typed arrays, drawn as one `InstancedMesh` each, with a spatial hash grid for separation and combat and a per-unit gate bitmask.
 - `game/Backdrop.ts` draws the desk and props once, blurs them by distance from the lane and shows the result as a still background. It is redrawn when the level or window size changes.

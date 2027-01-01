@@ -61,6 +61,6 @@ export function makeTower(def: TowerDef): OutpostTower {
   const scale = def.scale ?? 1;
   const model = buildOutpost(scale);
   const bar = new HpBar(def.hp, 3.8 * scale);
-  // First reinforce waits longer so the player can build a gate swarm before the outpost dumps.
-  return { def, hp: def.hp, model, bar, next: def.every * 1.8, alive: true, hurt: 0 };
+  // First reinforce waits much longer so the player can build a gate swarm before the outpost dumps.
+  return { def, hp: def.hp, model, bar, next: def.every * 2.6, alive: true, hurt: 0 };
 }
