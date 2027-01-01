@@ -165,6 +165,33 @@ export class AudioEngine {
     for (let i = 0; i < 5; i++) this.tone('triangle', 180 + i * 40, 110, 0.1, 0.14, 0.08 + i * 0.07);
   }
 
+  /** Mode switch click — short plastic stud press. */
+  mode() {
+    if (!this.ready('mode', 0.05)) return;
+    this.tone('triangle', 520, 380, 0.06, 0.22);
+    this.hiss('bandpass', 2400, 1600, 6, 0.03, 0.16);
+  }
+
+  /** Roguelite card pick fanfare. */
+  pick() {
+    if (!this.ready('pick', 0.12)) return;
+    [523, 659, 784].forEach((f, i) => this.tone('triangle', f, f * 1.01, 0.2, 0.16, i * 0.05));
+  }
+
+  /** Track switch lever thunk. */
+  lever() {
+    if (!this.ready('lever', 0.1)) return;
+    this.tone('square', 220, 140, 0.08, 0.18);
+    this.clack(0.4, 0.02);
+  }
+
+  /** Bounce pad boing. */
+  bounce() {
+    if (!this.ready('bounce', 0.08)) return;
+    this.tone('sine', 280, 620, 0.14, 0.28);
+    this.tone('triangle', 420, 900, 0.1, 0.12, 0.02);
+  }
+
   /** Soft night-light hum when the glow beacon fires. */
   beacon() {
     if (!this.ready('beacon', 0.3)) return;

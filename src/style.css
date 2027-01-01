@@ -25,9 +25,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 }
 .badge small { display: block; font-size: 11px; margin-bottom: 3px; }
 .boss { flex: 1; padding: 6px 10px 9px; background: var(--cream); border-radius: 10px; box-shadow: 0 4px 0 #d9bd8b, 0 8px 16px rgb(60 25 0 / .3); }
-.boss-name { font-size: 13px; font-weight: 800; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boss-name { font-size: 13px; font-weight: 800; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phase-tag {
+  min-height: 14px; font-size: 11px; font-weight: 900; letter-spacing: 0.04em; color: #b42318; margin-bottom: 3px;
+}
 .boss-bar { position: relative; height: 20px; border-radius: 6px; background: #4b1d23; overflow: hidden; }
 .boss-fill { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#ff6d5f, var(--red) 55%, #c4131d); }
+.boss-fill.phase2 { background: linear-gradient(#ff9a3c, #e8453c 50%, #8a1020); }
+.boss-fill.shielded { background: linear-gradient(#9be7ff, #54cdfa 45%, #2f7df6); }
 .boss-hp { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px #4b1d23; font-variant-numeric: tabular-nums; }
 
 .side, .tools { position: absolute; display: flex; gap: 8px; }
@@ -85,9 +90,65 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 }
 .go:hover { background: #35b7f7; }
 .go:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--sky-deep); }
+
+/* Bottom troop switcher — compact so one-hand play stays clear. */
+.modes {
+  position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); display: flex; gap: 7px; pointer-events: none;
+}
+.mode {
+  pointer-events: auto; cursor: pointer; border: 0; min-width: 58px; height: 42px; padding: 0 10px; border-radius: 11px;
+  font: 900 12px/1 var(--round); color: #fff; background: color-mix(in srgb, var(--mode) 82%, #14263f);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--mode) 55%, #000), inset 0 2px 0 rgb(255 255 255 / .28);
+  opacity: 0.78;
+}
+.mode.on { opacity: 1; transform: translateY(-2px); box-shadow: 0 5px 0 color-mix(in srgb, var(--mode) 45%, #000), 0 0 0 2px #fff, inset 0 2px 0 rgb(255 255 255 / .4); }
+.mode:active { transform: translateY(1px); box-shadow: 0 1px 0 color-mix(in srgb, var(--mode) 55%, #000); }
+.mode:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* Roguelite 3-choice upgrade picker. */
+.upgrade {
+  position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; padding: 16px;
+  background: rgb(12 22 40 / .42); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .15s;
+}
+.upgrade.show { opacity: 1; visibility: visible; pointer-events: auto; }
+.upgrade-title { text-align: center; font-size: clamp(22px, 6vw, 30px); font-weight: 900; color: #fff; text-shadow: 0 2px 0 #14263f; }
+.upgrade-sub { text-align: center; font-size: 13px; font-weight: 700; color: #ffe9b0; margin-bottom: 4px; }
+.upgrade-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.upgrade-card {
+  cursor: pointer; border: 0; width: min(28vw, 128px); min-height: 148px; padding: 14px 10px 16px; border-radius: 14px;
+  text-align: center; background: var(--cream); color: var(--ink);
+  box-shadow: 0 6px 0 #d9bd8b, 0 14px 28px rgb(40 15 0 / .35); border-top: 10px solid var(--stud, var(--sun));
+  transform: translateY(12px) scale(.92); opacity: 0; transition: transform .28s cubic-bezier(.2, 1.5, .4, 1), opacity .15s;
+}
+.upgrade.show .upgrade-card { transform: none; opacity: 1; }
+.upgrade.show .upgrade-card:nth-child(2) { transition-delay: .04s; }
+.upgrade.show .upgrade-card:nth-child(3) { transition-delay: .08s; }
+.upgrade-card::before {
+  content: ''; display: block; height: 10px; margin: -4px 8px 10px; border-radius: 4px 4px 0 0;
+  background: repeating-linear-gradient(90deg, var(--stud, var(--sun)) 0 14px, transparent 14px 24px);
+}
+.upgrade-card small {
+  display: grid; place-items: center; width: 22px; height: 22px; margin: 0 auto 8px; border-radius: 7px;
+  background: var(--stud, var(--sun)); color: #fff; font: 900 12px/1 var(--round);
+}
+.upgrade-card b { display: block; font-size: 15px; line-height: 1.15; margin-bottom: 6px; }
+.upgrade-card span { display: block; font-size: 12px; font-weight: 700; color: #5a4630; }
+.upgrade-card:hover { background: #fff; }
+.upgrade-card:active { transform: translateY(3px); box-shadow: 0 2px 0 #d9bd8b; }
+.upgrade-card:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
 /* Upright screens: the lane fills the bottom corners, so the buttons move up beside the toy chest. */
 @media (max-aspect-ratio: 7/8) {
   .side, .tools { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 78px); }
   .side { flex-direction: column; }
+  .modes { bottom: max(12px, env(safe-area-inset-bottom)); gap: 5px; }
+  .mode { min-width: 52px; height: 38px; font-size: 11px; padding: 0 7px; }
+  .hint { bottom: 26%; }
+  .ready { bottom: 31%; }
 }
-@media (prefers-reduced-motion: reduce) { .ready.show, .toast.show { animation: none; } .card.show { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ready.show, .toast.show { animation: none; }
+  .card.show, .upgrade-card { transition: none; }
+}
