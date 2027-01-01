@@ -155,15 +155,15 @@ const parts = {
     const a = await get(() => (advance(30), { s: brickSwarm.state, u: brickSwarm.cannonU, n: brickSwarm.units.friends.n }));
     await p.keyboard.up('KeyA');
     check(a.s === 'playing' && a.u < -3 && a.n > 1, 'Space fires and A steers left', `u ${a.u.toFixed(1)}, ${a.n} soldiers`);
-    const full = await get(() => (advance(60 * 12, (g) => g.charge >= 1), brickSwarm.charge));
+    const full = await get(() => (advance(60 * 12, (g) => (g.picking && g.pickUpgrade(0), g.charge >= 1)), brickSwarm.charge));
     await p.keyboard.up('Space');
     const champ = await get(() => (advance(2), { n: brickSwarm.giants.filter((g) => g.kind === 'champion').length, c: brickSwarm.charge }));
     check(full === 1 && champ.n === 1 && champ.c < 0.1, 'a full charge launches the champion on release');
     const lost = await get(() => {
-      advance(60 * 120, (g) => g.state !== 'playing');
+      advance(60 * 120, (g) => (g.picking && g.pickUpgrade(0), g.state !== 'playing'));
       const s = brickSwarm.state;
       advance(90);
-      return { s, card: document.querySelector('.card h1').textContent, shown: document.querySelector('.card').classList.contains('show') };
+      return { s, card: document.querySelector('.card h1')?.textContent ?? '', shown: document.querySelector('.card').classList.contains('show') };
     });
     check(lost.s === 'lost' && lost.shown, 'the swarm reaching the cannon loses', lost.card);
     await p.waitForTimeout(500);
@@ -276,12 +276,12 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce']) a[f]();
       a.gate(3);
       a.gate(10);
       return { state: a.ctx.state, played: Object.keys(a.last).length };
     });
-    check(r.state === 'running' && r.played >= 16, 'all sounds play after the first click', `${r.played} voices`);
+    check(r.state === 'running' && r.played >= 20, 'all sounds play after the first click', `${r.played} voices`);
   },
 
   async frames() {
@@ -295,6 +295,140 @@ const parts = {
       check(r, `the whole lane fits on ${name}`, `${width}x${height}`);
       await p.screenshot({ path: `${shots}${name}.png` });
     }
+  },
+
+  /** Roguelite 3-choice picker opens at wave milestones and applies a card. */
+  async upgrades() {
+    const p = await open({ width: 540, height: 960 });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(0);
+      g.state = 'playing';
+      g.clock = g.level.waves[2].at;
+      g.nextWave = 2;
+      g.nextWaveAt = g.level.waves[2].at;
+      advance(3);
+      const open = g.picking && document.querySelector('.upgrade').classList.contains('show') && g.upgradeOffer.length === 3;
+      const names = g.upgradeOffer.map((u) => u.name);
+      advance(2);
+      return { open, names, rateBefore: g.mods.fireRate };
+    });
+    await p.screenshot({ path: `${shots}upgrade-picker.png` });
+    check(r.open, 'upgrade picker shows three cards at wave 3', r.names.join(' / '));
+    await p.keyboard.press('Digit1');
+    const after = await p.evaluate(() => {
+      const g = brickSwarm;
+      advance(4);
+      return { picking: g.picking, owned: [...g.ownedUpgrades], rate: g.mods.fireRate, wave: g.nextWave };
+    });
+    check(!after.picking && after.owned.length === 1 && after.wave === 3, 'key 1 picks a card and resumes waves', JSON.stringify(after));
+  },
+
+  /** Mode HUD + hotkeys change troop colour / fire pattern. */
+  async modes() {
+    const p = await open({ width: 540, height: 960 });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(0);
+      g.state = 'playing';
+      const out = [];
+      for (const [key, id] of [['KeyQ', 'standard'], ['KeyW', 'spread'], ['KeyE', 'shield'], ['KeyT', 'bomber']]) {
+        g.setMode(id);
+        advance(2);
+        g.cooldown = 0;
+        g.autoFire = true;
+        advance(20);
+        const f = g.units.friends;
+        const troops = Array.from(f.troop.subarray(0, f.n));
+        out.push({ id: g.mode, n: f.n, troop: troops[0] ?? -1, hud: document.querySelector(`.mode[data-mode="${id}"]`).classList.contains('on') });
+        g.autoFire = false;
+        g.load(0);
+        g.state = 'playing';
+      }
+      return out;
+    });
+    await p.keyboard.press('KeyW');
+    await p.evaluate(() => (brickSwarm.state = 'playing', brickSwarm.autoFire = true, advance(25)));
+    await p.screenshot({ path: `${shots}mode-switcher.png` });
+    check(r.every((x) => x.hud), 'mode buttons highlight the active troop');
+    check(r.find((x) => x.id === 'spread').n >= 4, 'spread fires a wide fan', r.find((x) => x.id === 'spread').n);
+    check(r.find((x) => x.id === 'shield').troop === 1, 'shield mode spawns tank bricks');
+    check(r.find((x) => x.id === 'bomber').troop === 2, 'bomber mode spawns blast bricks');
+  },
+
+  /** Arena TNT chains, switches flip, bounce pads vault. */
+  async props() {
+    const p = await open({ width: 540, height: 960, query: 'level=1' });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(0);
+      g.state = 'playing';
+      const tnts = g.props.filter((x) => x.def.kind === 'tnt');
+      const bounce = g.props.find((x) => x.def.kind === 'bounce');
+      // Detonate the first barrel by walking soldiers into it.
+      const t0 = tnts[0];
+      for (let i = 0; i < 8; i++) g.units.friends.add(t0.def.u + (i % 3) * 0.1, t0.def.z + 0.4, 1, false);
+      for (let i = 0; i < 40; i++) g.units.spawnEnemy(t0.def.u + (i % 5) * 0.3 - 0.6, t0.def.z - 1.2 - (i % 4) * 0.4, false);
+      const before = g.units.enemies.n;
+      advance(45);
+      const tntDead = tnts.filter((t) => !t.alive).length;
+      const after = g.units.enemies.n;
+      // Bounce pad vault.
+      g.load(0);
+      g.state = 'playing';
+      const pad = g.props.find((x) => x.def.kind === 'bounce');
+      const j = g.units.friends.add(pad.def.u, pad.def.z + 0.2, 1, false);
+      advance(20);
+      const vaulted = g.units.friends.n > 0 && (g.units.friends.vy[0] > 2 || g.units.friends.z[0] < pad.def.z - 0.5 || g.units.friends.y[0] > 0.2);
+      // Switch on level 2.
+      g.load(1);
+      g.state = 'playing';
+      const sw = g.props.find((x) => x.def.kind === 'switch');
+      for (let i = 0; i < 6; i++) g.units.friends.add(sw.def.u, sw.def.z + 0.35, 1, false);
+      advance(40);
+      return { tntDead, before, after, vaulted, switchOn: sw.on, boosts: g.switchBoosts.length, props: g.props.length };
+    });
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(0);
+      g.state = 'playing';
+      g.setMode('spread');
+      g.autoFire = true;
+      advance(90);
+    });
+    await p.screenshot({ path: `${shots}arena-gimmicks.png` });
+    check(r.tntDead >= 2 && r.after < r.before, 'TNT barrels chain-clear nearby monsters', `${r.tntDead} barrels, ${r.before}->${r.after}`);
+    check(r.vaulted, 'bounce pad launches bricks');
+    check(r.switchOn && r.boosts >= 1, 'track switch enables a lane boost');
+  },
+
+  /** Boss telegraphs, phase 2 shield, and weak-core damage. */
+  async bosses() {
+    const p = await open({ width: 900, height: 700, query: 'level=1' });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(0);
+      g.state = 'playing';
+      const b = g.bosses[0];
+      b.roarIn = 0;
+      advance(25);
+      const tele = b.telegraph.group.visible && b.attack !== null;
+      b.hp = Math.ceil(b.def.hp * 0.5);
+      b.open = 12;
+      g.units.friends.add(b.def.u, b.z + b.target.r - 0.2, 3, true, 0, 2, 1);
+      advance(30);
+      const tag = document.querySelector('.phase-tag').textContent.includes('PHASE');
+      const shielded = b.phase === 2 && b.shield > 0 && b.shell.group.visible;
+      if (b.hp > 0) {
+        b.roarIn = 0;
+        advance(16);
+      }
+      return { tele, shielded, tag, shield: b.shield, hp: b.hp, phase: b.phase, attack: b.attack, shell: b.shell.group.visible, grace: b.shieldGrace };
+    });
+    await p.screenshot({ path: `${shots}boss-phase-shield.png` });
+    check(r.tele, 'boss wind-up shows a telegraph', String(r.attack));
+    check(r.phase === 2 && r.tag, 'phase 2 HUD tag appears', `phase ${r.phase}, hp ${r.hp}`);
+    check(r.shielded, 'phase 2 raises a toy-brick shield', `shield ${r.shield}, grace ${r.grace?.toFixed?.(2)}`);
   },
 };
 

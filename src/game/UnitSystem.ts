@@ -53,8 +53,10 @@ export interface UnitEvents {
   clash(u: number, z: number, big: boolean): void;
   block(block: number, damage: number, u: number, z: number): void;
   /** Returns false when the target cannot be hurt any faster; the soldier then bounces off and tries again. */
-  target(target: number, damage: number, u: number, z: number): boolean;
+  target(target: number, damage: number, u: number, z: number, troop: number): boolean;
   breach(u: number, size: number): void;
+  /** Bomber brick detonated. */
+  boom?(u: number, z: number, troop: number): void;
 }
 
 /** One crowd: structure-of-arrays state plus the instanced mesh that draws it. */
@@ -70,6 +72,12 @@ class Crowd {
   readonly kz = new Float32Array(CAPACITY);
   readonly hp = new Int16Array(CAPACITY);
   readonly big = new Uint8Array(CAPACITY);
+  /** 0 rapid, 1 shield tank, 2 bomber. */
+  readonly troop = new Uint8Array(CAPACITY);
+  /** Remaining pierce-through hits for bombers. */
+  readonly pierce = new Uint8Array(CAPACITY);
+  /** Ricochet charges left (0 or 1). */
+  readonly bounce = new Uint8Array(CAPACITY);
   readonly passedGatesMask = new Uint32Array(CAPACITY);
   readonly phase = new Float32Array(CAPACITY);
   readonly flash = new Float32Array(CAPACITY);
@@ -80,7 +88,7 @@ class Crowd {
   readonly cu = new Float32Array(CCOLS * CROWS);
   readonly cz = new Float32Array(CCOLS * CROWS);
   readonly cn = new Uint16Array(CCOLS * CROWS);
-  private readonly columns = [this.u, this.z, this.y, this.vy, this.vu, this.ku, this.kz, this.hp, this.big, this.passedGatesMask, this.phase, this.flash, this.shade];
+  private readonly columns = [this.u, this.z, this.y, this.vy, this.vu, this.ku, this.kz, this.hp, this.big, this.troop, this.pierce, this.bounce, this.passedGatesMask, this.phase, this.flash, this.shade];
   readonly mesh: InstancedMesh;
   private readonly anim: InstancedBufferAttribute;
 
@@ -95,13 +103,16 @@ class Crowd {
     this.mesh.count = 0;
   }
 
-  add(u: number, z: number, hp: number, big: boolean, mask = 0) {
+  add(u: number, z: number, hp: number, big: boolean, mask = 0, troop = 0, pierce = 0, bounce = 0) {
     const i = this.n++;
     this.u[i] = u;
     this.z[i] = z;
     this.y[i] = this.vy[i] = this.vu[i] = this.ku[i] = this.kz[i] = 0;
     this.hp[i] = hp;
     this.big[i] = big ? 1 : 0;
+    this.troop[i] = troop;
+    this.pierce[i] = pierce;
+    this.bounce[i] = bounce;
     this.passedGatesMask[i] = mask;
     this.phase[i] = Math.random() * 6.283;
     this.shade[i] = Math.random();
@@ -301,6 +312,12 @@ export class UnitSystem {
   private readonly dir = { u: 0, z: 0 };
   private lane!: Lane;
   private level!: LevelDef;
+  /** Extra gate copies from roguelite upgrades. */
+  gateBonus = 0;
+  /** Bricks spawn with a ricochet charge when the upgrade is owned. */
+  ricochet = false;
+  /** Temporary boost strips from track switches. */
+  extraBoosts: BoostDef[] = [];
 
   constructor(
     soldier: BufferGeometry,
@@ -323,6 +340,9 @@ export class UnitSystem {
     this.overflow = 0;
     this.cheer = 'none';
     this.enemyPace = 1;
+    this.gateBonus = 0;
+    this.ricochet = false;
+    this.extraBoosts = [];
   }
 
   /** Total soldiers' worth on the lane, counting a super brick as three. */
@@ -332,16 +352,18 @@ export class UnitSystem {
     return s;
   }
 
-  fire(u: number) {
+  fire(u: number, opts: { hp?: number; troop?: number; pierce?: number; vu?: number; vy?: number; kz?: number } = {}) {
     const f = this.friends;
     if (f.n >= FRIENDLY_CAP) {
       this.overflow++;
-      return;
+      return -1;
     }
-    const i = f.add(u + (Math.random() - 0.5) * 0.16, CANNON_Z - 1.6, 1, false);
+    const i = f.add(u + (Math.random() - 0.5) * 0.16, CANNON_Z - 1.6, opts.hp ?? 1, false, 0, opts.troop ?? 0, opts.pierce ?? 0, this.ricochet ? 1 : 0);
     f.y[i] = 0.9;
-    f.vy[i] = 2.6;
-    f.kz[i] = -9;
+    f.vy[i] = opts.vy ?? 2.6;
+    f.kz[i] = opts.kz ?? -9;
+    f.vu[i] = opts.vu ?? 0;
+    return i;
   }
 
   /** 1 = normal march; beacon glow can drop this toward 0 to freeze the swarm. */
@@ -409,7 +431,7 @@ export class UnitSystem {
       const u0 = f.u[i];
       const z0 = f.z[i];
       let vu = this.enemies.pull(f, i, -1);
-      let vz = -FRIEND_SPEED * boostAt(this.level.boosts, u0, z0);
+      let vz = -FRIEND_SPEED * Math.max(boostAt(this.level.boosts, u0, z0), boostAt(this.extraBoosts, u0, z0));
       const t = this.nearestTarget(u0, z0);
       if (t && this.enemies.seek(f, i, 3.6, this.dir)) {
         // Around a boss the crowd turns on nearby monsters first instead of letting them slip past.
@@ -428,6 +450,17 @@ export class UnitSystem {
       this.settle(f, i, dt, drag);
       if (f.hp[i] > 0) this.passGates(i, z0);
       if (this.barrier && f.z[i] < this.barrier.z0 + 0.4 && f.hp[i] > 0) this.hitBlock(-1, i);
+      // Ricochet: bounce once off the lane fences instead of sticking.
+      if (f.bounce[i] && f.hp[i] > 0) {
+        const half = this.lane.halfAt(f.z[i]) - 0.45;
+        if (f.u[i] <= -half || f.u[i] >= half) {
+          f.vu[i] *= -1.15;
+          f.ku[i] = -Math.sign(f.u[i] || 1) * 6;
+          f.kz[i] = Math.min(f.kz[i], -8);
+          f.bounce[i] = 0;
+          f.flash[i] = 0.7;
+        }
+      }
     }
     for (let i = 0; i < f.n; i++)
       for (let b = 0; b < this.blocks.length; b++) {
@@ -513,12 +546,22 @@ export class UnitSystem {
       f.passedGatesMask[i] |= bit;
       f.flash[i] = 0.55;
       f.vy[i] = 3;
-      const extra = gate.op === 'mul' ? gate.value - 1 : gate.value;
+      const bonus = this.gateBonus;
+      const extra = (gate.op === 'mul' ? gate.value - 1 : gate.value) + bonus;
       const copySuper = gate.op === 'mul' && f.big[i] === 1;
       const room = Math.min(extra, FRIENDLY_CAP - f.n);
       for (let k = 0; k < room; k++) {
         const a = Math.random() * 6.283;
-        const j = f.add(f.u[i] + Math.cos(a) * 0.35, f.z[i] + Math.sin(a) * 0.3, copySuper ? SUPER_WORTH : 1, copySuper, f.passedGatesMask[i]);
+        const j = f.add(
+          f.u[i] + Math.cos(a) * 0.35,
+          f.z[i] + Math.sin(a) * 0.3,
+          copySuper ? SUPER_WORTH : Math.max(1, f.hp[i]),
+          copySuper,
+          f.passedGatesMask[i],
+          f.troop[i],
+          f.pierce[i],
+          f.bounce[i],
+        );
         f.y[j] = f.y[i];
         f.vy[j] = 2 + Math.random() * 3;
         f.ku[j] = Math.cos(a) * 5;
@@ -561,16 +604,25 @@ export class UnitSystem {
             const du = f.u[j] - e.u[i];
             const dz = f.z[j] - e.z[i];
             if (du * du + dz * dz > reach * reach) continue;
-            const damage = Math.min(e.hp[i], f.hp[j]);
+            let damage = Math.min(e.hp[i], f.hp[j]);
+            // Bombers punch above their remaining HP while piercing.
+            if (f.troop[j] === 2) damage = Math.min(e.hp[i], Math.max(damage, 2));
             e.hp[i] -= damage;
-            f.hp[j] -= damage;
             e.flash[i] = 0.8;
+            if (f.pierce[j] > 0) {
+              f.pierce[j]--;
+              f.flash[j] = 0.9;
+              if (f.hp[j] > 1) f.hp[j]--;
+            } else {
+              f.hp[j] -= Math.min(f.hp[j], e.big[i] ? 2 : 1);
+            }
             // A wounded super brick drops back to an ordinary soldier.
-            if (f.hp[j] > 0 && f.hp[j] < SUPER_WORTH) {
+            if (f.hp[j] > 0 && f.big[j] && f.hp[j] < SUPER_WORTH) {
               this.overflow += f.hp[j] - 1;
               f.hp[j] = 1;
               f.big[j] = 0;
             }
+            if (f.hp[j] <= 0 && f.troop[j] === 2) this.events.boom?.(f.u[j], f.z[j], f.troop[j]);
             this.events.clash((f.u[j] + e.u[i]) / 2, (f.z[j] + e.z[i]) / 2, e.big[i] === 1 && e.hp[i] <= 0);
             if (e.hp[i] <= 0) break search;
           }
@@ -584,8 +636,11 @@ export class UnitSystem {
         const du = f.u[i] - target.u;
         const dz = f.z[i] - target.z;
         if (du * du + dz * dz > target.r * target.r) continue;
-        if (this.events.target(t, f.hp[i], f.u[i], f.z[i])) f.hp[i] = 0;
-        else {
+        const dmg = f.troop[i] === 2 ? Math.max(f.hp[i], 2) : f.hp[i];
+        if (this.events.target(t, dmg, f.u[i], f.z[i], f.troop[i])) {
+          if (f.troop[i] === 2) this.events.boom?.(f.u[i], f.z[i], f.troop[i]);
+          f.hp[i] = 0;
+        } else {
           const d = Math.hypot(du, dz) + 0.01;
           f.u[i] = target.u + (du / d) * target.r;
           f.z[i] = target.z + (dz / d) * target.r;
@@ -618,11 +673,25 @@ export class UnitSystem {
         C[o] = 1.15;
         C[o + 1] = 0.72 + g * 0.2;
         C[o + 2] = 0.12 + g * 0.3;
+      } else if (f.troop[i] === 1) {
+        // Shield / heavy — warm gold-yellow tanks.
+        const s = 0.88 + f.shade[i] * 0.22;
+        C[o] = 0.94 * s;
+        C[o + 1] = 0.78 * s;
+        C[o + 2] = 0.12 * s;
+      } else if (f.troop[i] === 2) {
+        // Bomber — hot red-orange.
+        const s = 0.88 + f.shade[i] * 0.22;
+        C[o] = 0.92 * s;
+        C[o + 1] = 0.22 * s;
+        C[o + 2] = 0.1 * s;
       } else {
         const s = 0.88 + f.shade[i] * 0.24;
-        C[o] = 0.004;
-        C[o + 1] = 0.42 * s;
-        C[o + 2] = 0.92 * s;
+        // Spread bricks lean a touch greener so the fan reads on the lane.
+        const green = f.vu[i] * f.vu[i] > 1.5;
+        C[o] = green ? 0.05 * s : 0.004;
+        C[o + 1] = green ? 0.72 * s : 0.42 * s;
+        C[o + 2] = green ? 0.38 * s : 0.92 * s;
       }
     });
     e.write(this.lane, time, 1, this.cheer === 'enemies', 1.24, 2.4, (i, C, o) => {

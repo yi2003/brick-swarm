@@ -5,6 +5,8 @@
 export type Reward = 'twin' | 'triple' | 'jet' | 'golem' | 'mend' | 'drum' | 'spring' | 'marble' | 'beacon';
 export type BossKind = 'trex' | 'gorilla' | 'dragon';
 export type Biome = 'desk' | 'river' | 'track' | 'canyon' | 'attic';
+export type { PropDef, PropKind } from './ArenaProps';
+import type { PropDef } from './ArenaProps';
 
 export interface LaneShape {
   half(z: number): number;
@@ -88,6 +90,8 @@ export interface LevelDef {
   gates: GateDef[];
   crates: CrateDef[];
   boosts: BoostDef[];
+  /** Shootable toy props: TNT barrels, track switches, bounce pads. */
+  props?: PropDef[];
   drawbridge?: DrawbridgeDef;
   bosses: BossDef[];
   waves: WaveDef[];
@@ -121,6 +125,11 @@ export const LEVELS: LevelDef[] = [
       { u: 5.81, z: -16, hp: 30, reward: 'jet' },
     ],
     boosts: [],
+    props: [
+      { kind: 'tnt', u: 2.4, z: -18, group: 1 },
+      { kind: 'tnt', u: 4.1, z: -20.5, group: 1 },
+      { kind: 'bounce', u: -3.2, z: -21, kick: 1 },
+    ],
     bosses: [{ kind: 'trex', name: 'Brick T-Rex', hp: 500, melt: 20, u: 0, z: -39, scale: 1.35, main: true, roarEvery: 9, minions: 50 }],
     waves: [
       { at: 1, n: 40, over: 3 },
@@ -151,6 +160,12 @@ export const LEVELS: LevelDef[] = [
       { u: -4.05, z: -25, hp: 70, reward: 'golem' },
     ],
     boosts: [{ u0: -5.88, u1: -2.12, z0: -3, z1: -27, speed: 1.6, rapid: 1.5 }],
+    props: [
+      { kind: 'switch', u: 4.8, z: -17, boostHalf: 2.2 },
+      { kind: 'tnt', u: -0.5, z: -22, group: 2 },
+      { kind: 'tnt', u: 1.4, z: -24, group: 2 },
+      { kind: 'bounce', u: 3.6, z: -28, kick: 1.15 },
+    ],
     bosses: [{ kind: 'gorilla', name: 'Armored Brick Gorilla', hp: 800, melt: 27, u: 0, z: -39, scale: 1.35, main: true, roarEvery: 8, minions: 70 }],
     waves: [
       { at: 1, n: 55, over: 3 },
@@ -184,6 +199,12 @@ export const LEVELS: LevelDef[] = [
       { u: -4.9, z: -27.5, hp: 42, reward: 'golem' },
     ],
     boosts: [{ u0: 3.12, u1: 6.5, z0: -3, z1: -28, speed: 1.9, rapid: 1.55 }],
+    props: [
+      { kind: 'switch', u: -4.6, z: -14, boostHalf: 2 },
+      { kind: 'tnt', u: -0.4, z: -19, group: 3 },
+      { kind: 'tnt', u: 1.6, z: -20.5, group: 3 },
+      { kind: 'bounce', u: 4.9, z: -18, kick: 1.2 },
+    ],
     bosses: [
       { kind: 'trex', name: 'Mini Rex', hp: 150, melt: 20, u: -4, z: -31, scale: 0.7, advance: 0.25, roarEvery: 11, minions: 8 },
       { kind: 'trex', name: 'Mini Rex', hp: 150, melt: 20, u: 4, z: -31, scale: 0.7, advance: 0.25, roarEvery: 11, minions: 8 },
@@ -228,6 +249,13 @@ export const LEVELS: LevelDef[] = [
       { u: 5.88, z: -26, hp: 48, reward: 'golem' },
     ],
     boosts: [{ u0: 4.35, u1: 7.4, z0: -12, z1: -28, speed: 1.7, rapid: 1.4 }],
+    props: [
+      { kind: 'bounce', u: 0, z: -12.2, kick: 1.3 },
+      { kind: 'tnt', u: -3.2, z: -22, group: 4 },
+      { kind: 'tnt', u: 0, z: -23.5, group: 4 },
+      { kind: 'tnt', u: 3.2, z: -22, group: 4 },
+      { kind: 'switch', u: -5.6, z: -18.5, boostHalf: 2.1 },
+    ],
     drawbridge: { z0: -7, z1: -10.5, hp: 5 },
     bosses: [
       { kind: 'dragon', name: 'Cliff Drake', hp: 180, melt: 22, u: -4.2, z: -31.5, scale: 0.72, advance: 0.22, roarEvery: 10, minions: 10 },
@@ -273,6 +301,13 @@ export const LEVELS: LevelDef[] = [
       { u: 5.4, z: -28, hp: 52, reward: 'golem' },
     ],
     boosts: [{ u0: -7.0, u1: -3.2, z0: -6, z1: -30, speed: 1.85, rapid: 1.45 }],
+    props: [
+      { kind: 'switch', u: 5.2, z: -14, boostHalf: 2.3 },
+      { kind: 'bounce', u: -1.2, z: -21, kick: 1.25 },
+      { kind: 'tnt', u: 2.2, z: -27, group: 5 },
+      { kind: 'tnt', u: 4.0, z: -28.5, group: 5 },
+      { kind: 'bounce', u: -4.4, z: -29, kick: 1.1 },
+    ],
     bosses: [
       { kind: 'trex', name: 'Attic Hatchling', hp: 160, melt: 20, u: -4.4, z: -32, scale: 0.68, advance: 0.28, roarEvery: 11, minions: 9 },
       { kind: 'trex', name: 'Attic Hatchling', hp: 160, melt: 20, u: 4.4, z: -32, scale: 0.68, advance: 0.28, roarEvery: 11, minions: 9 },

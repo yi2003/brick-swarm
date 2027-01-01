@@ -1,4 +1,7 @@
 import { LEVELS } from './LevelData';
+import { MODES } from './Modes';
+import type { ModeId } from './Modes';
+import type { UpgradeDef } from './Upgrades';
 
 export interface HudActions {
   level(i: number): void;
@@ -6,6 +9,8 @@ export interface HudActions {
   mute(): void;
   auto(): void;
   restart(): void;
+  mode(id: ModeId): void;
+  pickUpgrade(i: number): void;
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement, text = '') {
@@ -24,6 +29,7 @@ export class Hud {
   private readonly bossFill: HTMLElement;
   private readonly bossHp: HTMLElement;
   private readonly picks: HTMLButtonElement[] = [];
+  private readonly modeButtons: HTMLButtonElement[] = [];
   private readonly hint: HTMLElement;
   private readonly ready: HTMLElement;
   private readonly card: HTMLElement;
@@ -35,21 +41,26 @@ export class Hud {
   private readonly toast: HTMLElement;
   private readonly toastTitle: HTMLElement;
   private readonly toastDetail: HTMLElement;
+  private readonly upgrade: HTMLElement;
+  private readonly upgradeRow: HTMLElement;
+  private readonly upgradeCards: HTMLButtonElement[] = [];
   private shownHp = -1;
   private toastUntil = 0;
+  private phaseTag: HTMLElement;
 
   constructor(actions: HudActions) {
     const top = make('div', 'top', this.root);
     this.badge = make('div', 'badge', top);
     const boss = make('div', 'boss', top);
     this.bossName = make('div', 'boss-name', boss);
+    this.phaseTag = make('div', 'phase-tag', boss);
     const bar = make('div', 'boss-bar', boss);
     this.bossFill = make('div', 'boss-fill', bar);
     this.bossHp = make('div', 'boss-hp', bar);
 
     const side = make('div', 'side', this.root);
-    const button = (label: string, title: string, act: () => void, parent = side) => {
-      const b = make('button', 'stud', parent, label);
+    const button = (label: string, title: string, act: () => void, parent = side, cls = 'stud') => {
+      const b = make('button', cls, parent, label);
       b.type = 'button';
       b.title = title;
       b.setAttribute('aria-label', title);
@@ -65,12 +76,31 @@ export class Hud {
     this.muteButton = button('SOUND', 'Mute (M)', actions.mute, tools);
     button('RETRY', 'Restart level (R)', actions.restart, tools);
 
+    const modes = make('div', 'modes', this.root);
+    MODES.forEach((m) => {
+      const b = button(m.label, `${m.label} (${m.hotkey}) — ${m.blurb}`, () => actions.mode(m.id), modes, 'mode');
+      b.dataset.mode = m.id;
+      b.style.setProperty('--mode', m.color);
+      this.modeButtons.push(b);
+    });
+
     this.hint = make('div', 'hint', this.root);
-    this.hint.innerHTML = '<b>Hold to fire</b><span>Drag left or right to aim</span>';
+    this.hint.innerHTML = '<b>Hold to fire</b><span>Drag to aim · Q W E T switch troops</span>';
     this.ready = make('div', 'ready', this.root, 'Release to launch the champion!');
     this.toast = make('div', 'toast', this.root);
     this.toastTitle = make('b', '', this.toast);
     this.toastDetail = make('span', '', this.toast);
+
+    this.upgrade = make('div', 'upgrade', this.root);
+    make('div', 'upgrade-title', this.upgrade, 'Pick a power-up!');
+    make('div', 'upgrade-sub', this.upgrade, 'Tap a card · or press 1 2 3');
+    this.upgradeRow = make('div', 'upgrade-row', this.upgrade);
+    for (let i = 0; i < 3; i++) {
+      const card = make('button', 'upgrade-card', this.upgradeRow);
+      card.type = 'button';
+      card.addEventListener('click', () => actions.pickUpgrade(i));
+      this.upgradeCards.push(card);
+    }
 
     this.card = make('div', 'card', this.root);
     this.title = make('h1', '', this.card);
@@ -84,6 +114,7 @@ export class Hud {
     this.badge.innerHTML = `<small>Level</small>${i + 1}`;
     this.bossName.textContent = boss;
     this.shownHp = -1;
+    this.phaseTag.textContent = '';
     this.picks.forEach((b, k) => b.classList.toggle('on', k === i));
   }
 
@@ -93,6 +124,21 @@ export class Hud {
     this.shownHp = v;
     this.bossHp.textContent = String(v);
     this.bossFill.style.transform = `scaleX(${v / max})`;
+  }
+
+  setPhase(phase: number, shielded: boolean) {
+    if (phase < 2 && !shielded) {
+      this.phaseTag.textContent = '';
+      this.bossFill.classList.remove('phase2', 'shielded');
+      return;
+    }
+    this.phaseTag.textContent = shielded ? `PHASE ${phase} · SHIELD` : `PHASE ${phase}`;
+    this.bossFill.classList.toggle('phase2', phase >= 2);
+    this.bossFill.classList.toggle('shielded', shielded);
+  }
+
+  setMode(id: ModeId) {
+    this.modeButtons.forEach((b) => b.classList.toggle('on', b.dataset.mode === id));
   }
 
   showHint(on: boolean) {
@@ -123,6 +169,18 @@ export class Hud {
   }
   setClean(on: boolean) {
     this.root.classList.toggle('clean', on);
+  }
+
+  showUpgrades(cards: UpgradeDef[]) {
+    this.upgrade.classList.add('show');
+    cards.forEach((u, i) => {
+      const card = this.upgradeCards[i];
+      card.style.setProperty('--stud', u.color);
+      card.innerHTML = `<small>${i + 1}</small><b>${u.name}</b><span>${u.detail}</span>`;
+    });
+  }
+  hideUpgrades() {
+    this.upgrade.classList.remove('show');
   }
 
   showCard(kind: 'win' | 'lose', title: string, detail: string, action: string) {
