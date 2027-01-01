@@ -6,40 +6,70 @@ import { boostAt } from './UnitSystem';
 /** Plays the way a decent player would: walk a straight line up the lane in the mind, count what it earns, aim there. */
 export class Autopilot {
   target = 0;
+  /**
+   * Only pause fire when a real swarm exists and the nearest red hazard is about to eat it.
+   * Pausing from frame one starves the lane (peak soldiers stays near zero).
+   */
+  holdFire = false;
   private wait = 0;
   private modeWait = 0;
+  private ultWait = 0;
 
   update(game: Game, dt: number) {
-    if (game.picking) {
-      game.pickUpgrade(0);
-      return;
-    }
     this.wait -= dt;
     this.modeWait -= dt;
+    this.ultWait -= dt;
     if (this.modeWait <= 0) {
       this.modeWait = 4.5;
       this.pickMode(game);
     }
-    if (this.wait > 0) return;
-    this.wait = 0.12;
+    if (this.ultWait <= 0 && game.ultMeter >= 1) {
+      this.ultWait = 1.2;
+      // Prefer UFO when outposts or dense packs remain; otherwise cycle useful picks.
+      if (game.towers.some((t) => t.alive)) game.setUlt('toyUfo');
+      else if (game.units.friends.n > 40) game.setUlt('rainbowRage');
+      else game.setUlt('summonGate');
+      game.fireUlt();
+    }
+    if (this.wait > 0) {
+      this.holdFire = this.shouldHold(game, this.target);
+      return;
+    }
+    this.wait = 0.1;
     const { level, lane } = game;
     const front = game.enemyFront();
     let best = -1;
     const reach = lane.halfAt(0) - 1.2;
     for (let u = -reach; u <= reach; u += 0.25) {
-      const score = this.score(game, u, front) - Math.abs(u - game.cannonU) * 0.06;
+      const score = this.score(game, u, front) - Math.abs(u - game.cannonU) * 0.05;
       if (score > best) {
         best = score;
         this.target = u;
       }
     }
     if (!level.gates.length) this.target = 0;
+    this.holdFire = this.shouldHold(game, this.target);
+  }
+
+  private shouldHold(game: Game, u: number) {
+    if (game.units.strength < 25) return false;
+    let nearest: { i: number; z: number } | null = null;
+    for (const [i, g] of game.gates.entries()) {
+      if (!g.state.active || (g.state.op !== 'sub' && g.state.op !== 'div')) continue;
+      if (g.state.z > -8 || g.state.z < -20) continue;
+      if (!nearest || g.state.z > nearest.z) nearest = { i, z: g.state.z };
+    }
+    if (!nearest) return false;
+    const g = game.gates[nearest.i];
+    const gu = game.gateU(nearest.i, 0.2);
+    return Math.abs(gu - u) <= g.state.w / 2 - 0.35;
   }
 
   private pickMode(game: Game) {
     const main = game.bosses.find((b) => b.def.main && b.hp > 0);
     let next: ModeId = 'standard';
-    if (main && main.shield > 0) next = 'bomber';
+    if (game.towers.some((t) => t.alive && t.hp < t.def.hp)) next = 'bomber';
+    else if (main && main.shield > 0) next = 'bomber';
     else if (main && main.roar >= 0 && main.attack) next = 'shield';
     else if (game.level.gates.filter((g) => Math.abs(g.z + 10) < 8).length >= 2) next = Math.random() < 0.55 ? 'spread' : 'standard';
     else if (game.enemyFront() > -14) next = 'shield';
@@ -61,6 +91,13 @@ export class Autopilot {
       if (!p.alive) continue;
       if (Math.abs(p.def.u - u) < 1.2 && front < -16) worth += p.def.kind === 'tnt' ? 8 : p.def.kind === 'bounce' ? 3 : 2;
     }
+    // Only hunt outposts once a real swarm exists — early chase walks into red gates empty-handed.
+    if (game.units.strength > 50 || game.clock > 18) {
+      for (const tower of game.towers) {
+        if (!tower.alive) continue;
+        if (Math.abs(tower.def.u - u) < 1.6 && front < tower.def.z + 4) worth += 22 / Math.sqrt(tower.hp);
+      }
+    }
     while (z > -38) {
       t += step / (7.4 * Math.max(boostAt(level.boosts, u, z), boostAt(game.units.extraBoosts, u, z)));
       z -= step;
@@ -71,9 +108,11 @@ export class Autopilot {
       }
       if (z < front && front > -10) break;
       game.gates.forEach((g, i) => {
-        if (seen.has(i) || g.state.z < z || Math.abs(game.gateU(i, t) - u) > g.state.w / 2 - 0.2) return;
+        if (!g.state.active || seen.has(i) || g.state.z < z || Math.abs(game.gateU(i, t) - u) > g.state.w / 2 - 0.2) return;
         seen.add(i);
-        worth *= g.state.op === 'mul' ? g.state.value : g.state.value + 1;
+        if (g.state.op === 'sub') worth *= Math.max(0.08, 1 - g.state.value * 0.22);
+        else if (g.state.op === 'div') worth /= Math.max(2.4, g.state.value + 0.5);
+        else worth *= g.state.op === 'mul' ? g.state.value : g.state.value + 1;
       });
     }
     return worth;

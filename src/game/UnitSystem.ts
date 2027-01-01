@@ -9,9 +9,11 @@ export const CAPACITY = 2000;
 export const FRIENDLY_CAP = 1800;
 
 const SUPER_WORTH = 3;
-const BRUTE_HP = 8;
-const FRIEND_SPEED = 7.4;
-const ENEMY_SPEED = 2.7;
+/** Brutes soak more so raw cannon spam cannot chew a wave alone. */
+const BRUTE_HP = 10;
+const FRIEND_SPEED = 7.2;
+/** A touch faster than the old 2.7 so unattended lanes still punish AFK. */
+const ENEMY_SPEED = 2.85;
 
 // Fine grid for contact and separation, coarse grid for "where is the nearest crowd".
 const CELL = 0.85;
@@ -28,8 +30,10 @@ export interface GateState {
   u: number;
   z: number;
   w: number;
-  op: 'mul' | 'add';
+  op: 'mul' | 'add' | 'sub' | 'div';
   value: number;
+  /** False once a temporary gate expires. */
+  active: boolean;
 }
 
 /** A solid box on the lane; friends spend themselves against it, monsters walk around it. */
@@ -318,6 +322,12 @@ export class UnitSystem {
   ricochet = false;
   /** Temporary boost strips from track switches. */
   extraBoosts: BoostDef[] = [];
+  /** Rainbow Rage movement multiplier. */
+  friendSpeed = 1;
+  /** Rainbow Rage clash / boss damage multiplier (applied as HP-scaled hits). */
+  friendPower = 1;
+  /** Div gates count survivors so only 1/value keep marching. */
+  private readonly divHits = new Int32Array(32);
 
   constructor(
     soldier: BufferGeometry,
@@ -343,6 +353,9 @@ export class UnitSystem {
     this.gateBonus = 0;
     this.ricochet = false;
     this.extraBoosts = [];
+    this.friendSpeed = 1;
+    this.friendPower = 1;
+    this.divHits.fill(0);
   }
 
   /** Total soldiers' worth on the lane, counting a super brick as three. */
@@ -430,19 +443,20 @@ export class UnitSystem {
     for (let i = 0; i < born; i++) {
       const u0 = f.u[i];
       const z0 = f.z[i];
+      const speed = FRIEND_SPEED * this.friendSpeed;
       let vu = this.enemies.pull(f, i, -1);
-      let vz = -FRIEND_SPEED * Math.max(boostAt(this.level.boosts, u0, z0), boostAt(this.extraBoosts, u0, z0));
+      let vz = -speed * Math.max(boostAt(this.level.boosts, u0, z0), boostAt(this.extraBoosts, u0, z0));
       const t = this.nearestTarget(u0, z0);
       if (t && this.enemies.seek(f, i, 3.6, this.dir)) {
         // Around a boss the crowd turns on nearby monsters first instead of letting them slip past.
-        vu = this.dir.u * FRIEND_SPEED;
-        vz = this.dir.z * FRIEND_SPEED;
+        vu = this.dir.u * speed;
+        vz = this.dir.z * speed;
       } else if (t) {
         const du = t.u - u0;
         const dz = t.z - z0;
         const d = Math.hypot(du, dz) + 0.01;
-        vu = (du / d) * FRIEND_SPEED;
-        vz = (dz / d) * FRIEND_SPEED;
+        vu = (du / d) * speed;
+        vz = (dz / d) * speed;
       }
       f.vu[i] += (vu - f.vu[i]) * Math.min(1, dt * 7);
       f.u[i] += (f.vu[i] + f.ku[i]) * dt;
@@ -541,9 +555,14 @@ export class UnitSystem {
     const f = this.friends;
     for (let g = 0; g < this.gates.length; g++) {
       const gate = this.gates[g];
+      if (!gate.active || gate.w <= 0) continue;
       const bit = (1 << g) >>> 0;
       if (z0 <= gate.z || f.z[i] > gate.z || f.passedGatesMask[i] & bit || Math.abs(f.u[i] - gate.u) > gate.w / 2) continue;
       f.passedGatesMask[i] |= bit;
+      if (gate.op === 'sub' || gate.op === 'div') {
+        this.hazardGate(g, i, gate);
+        continue;
+      }
       f.flash[i] = 0.55;
       f.vy[i] = 3;
       const bonus = this.gateBonus;
@@ -571,6 +590,38 @@ export class UnitSystem {
       this.overflow += (extra - Math.max(0, room)) * (copySuper ? SUPER_WORTH : 1);
       this.events.gate(g, extra, f.u[i], gate.z);
     }
+  }
+
+  /** Red hazard: −N deletes nearby friends; ÷N keeps only every Nth passer. */
+  private hazardGate(g: number, i: number, gate: GateState) {
+    const f = this.friends;
+    let lost = 0;
+    if (gate.op === 'div') {
+      const n = Math.max(2, gate.value | 0);
+      this.divHits[g] = (this.divHits[g] + 1) % n;
+      if (this.divHits[g] !== 0) {
+        f.hp[i] = 0;
+        lost = 1;
+      } else {
+        f.flash[i] = 0.7;
+        f.vy[i] = 2.4;
+      }
+    } else {
+      // −N: the passer plus nearby friends, up to `value` bodies.
+      const need = Math.max(1, gate.value | 0);
+      const victims: number[] = [i];
+      for (let j = 0; j < f.n && victims.length < need; j++) {
+        if (j === i || f.hp[j] <= 0) continue;
+        if (Math.abs(f.u[j] - gate.u) > gate.w * 0.65 || Math.abs(f.z[j] - gate.z) > 1.4) continue;
+        victims.push(j);
+      }
+      for (const j of victims) {
+        f.hp[j] = 0;
+        f.flash[j] = 1;
+        lost++;
+      }
+    }
+    this.events.gate(g, -lost, f.u[i], gate.z);
   }
 
   private spendOverflow() {
@@ -604,9 +655,9 @@ export class UnitSystem {
             const du = f.u[j] - e.u[i];
             const dz = f.z[j] - e.z[i];
             if (du * du + dz * dz > reach * reach) continue;
-            let damage = Math.min(e.hp[i], f.hp[j]);
+            let damage = Math.min(e.hp[i], Math.max(1, Math.round(f.hp[j] * this.friendPower)));
             // Bombers punch above their remaining HP while piercing.
-            if (f.troop[j] === 2) damage = Math.min(e.hp[i], Math.max(damage, 2));
+            if (f.troop[j] === 2) damage = Math.min(e.hp[i], Math.max(damage, Math.round(2 * this.friendPower)));
             e.hp[i] -= damage;
             e.flash[i] = 0.8;
             if (f.pierce[j] > 0) {
@@ -636,7 +687,8 @@ export class UnitSystem {
         const du = f.u[i] - target.u;
         const dz = f.z[i] - target.z;
         if (du * du + dz * dz > target.r * target.r) continue;
-        const dmg = f.troop[i] === 2 ? Math.max(f.hp[i], 2) : f.hp[i];
+        const base = f.troop[i] === 2 ? Math.max(f.hp[i], 2) : f.hp[i];
+        const dmg = Math.max(1, Math.round(base * this.friendPower));
         if (this.events.target(t, dmg, f.u[i], f.z[i], f.troop[i])) {
           if (f.troop[i] === 2) this.events.boom?.(f.u[i], f.z[i], f.troop[i]);
           f.hp[i] = 0;
@@ -673,6 +725,25 @@ export class UnitSystem {
         C[o] = 1.15;
         C[o + 1] = 0.72 + g * 0.2;
         C[o + 2] = 0.12 + g * 0.3;
+      } else if (this.friendPower > 1.15 || this.friendSpeed > 1.15) {
+        // Rainbow Rage — cycle hue so the aura reads at a glance.
+        const hue = (time * 1.8 + f.phase[i] + f.u[i] * 0.15) % 1;
+        const s = 0.9 + f.shade[i] * 0.2;
+        const a = hue * 6;
+        const x = 1 - Math.abs((a % 2) - 1);
+        const ramp = (n: number) => {
+          const k = Math.floor(n);
+          if (k === 0) return [1, x, 0];
+          if (k === 1) return [x, 1, 0];
+          if (k === 2) return [0, 1, x];
+          if (k === 3) return [0, x, 1];
+          if (k === 4) return [x, 0, 1];
+          return [1, 0, x];
+        };
+        const [r, g, b] = ramp(a);
+        C[o] = r * s;
+        C[o + 1] = g * s;
+        C[o + 2] = b * s;
       } else if (f.troop[i] === 1) {
         // Shield / heavy — warm gold-yellow tanks.
         const s = 0.88 + f.shade[i] * 0.22;

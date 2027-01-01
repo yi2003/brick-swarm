@@ -582,6 +582,32 @@ export function buildMarble() {
   return group;
 }
 
+/** Chunky toy-brick UFO with a glowing tractor dish. */
+export function buildUfo() {
+  const group = new Group();
+  part(group, 0, 0, 0, (k) => {
+    k.cylinder(1.55, 1.9, 0.55, '#c9f1ff', { y: 0.35 }, 20);
+    k.cylinder(1.15, 1.35, 0.45, '#54cdfa', { y: 0.75 }, 18);
+    k.brick(1.4, 0.55, 1.4, '#ffcf2e', 0, 1.15, 0, { pitch: 0.4 });
+    k.cylinder(0.7, 0.55, 0.7, '#7CFC9A', { y: 1.7 }, 16);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      k.brick(0.35, 0.22, 0.35, i % 2 ? '#e8453c' : '#ffffff', Math.cos(a) * 1.35, 0.42, Math.sin(a) * 1.35, { pitch: 0.35 });
+    }
+  }, metal);
+  const beam = new Mesh(
+    new LatheGeometry(
+      [new Vector2(0.05, 0), new Vector2(0.55, -1.2), new Vector2(1.35, -3.4), new Vector2(0.01, -3.45)],
+      18,
+    ),
+    new MeshBasicMaterial({ color: '#7CFC9A', transparent: true, opacity: 0.35, depthWrite: false }),
+  );
+  beam.name = 'beam';
+  beam.position.y = 0.1;
+  group.add(beam);
+  return group;
+}
+
 /** Glow night-light beacon — a brick lantern with a soft bulb. */
 export function buildBeacon() {
   const group = new Group();
@@ -716,6 +742,7 @@ const GATE_COLORS = {
   yellow: { frame: ['#ffc91f', '#ff9d14'], film: '#ff9a00' },
   red: { frame: ['#f23a36', '#ffffff'], film: '#f0141e' },
   blue: { frame: ['#2f7df6', '#ffd42e'], film: '#0a6df0' },
+  hazard: { frame: ['#f0141e', '#1a1a1a'], film: '#c41018' },
 };
 const labels = new Map<string, CanvasTexture>();
 
@@ -725,15 +752,24 @@ function label(text: string) {
   return t;
 }
 
+function gateGlyph(op: GateDef['op'], v: number) {
+  if (op === 'mul') return '×' + v;
+  if (op === 'add') return '+' + v;
+  if (op === 'sub') return '−' + v;
+  return '÷' + v;
+}
+
 export class GateModel {
   readonly group = new Group();
   private readonly film: ShaderMaterial;
   private readonly text: MeshBasicMaterial;
   private readonly sign: Mesh;
   private pulse = 0;
+  private glow = 0;
 
   constructor(private readonly def: GateDef) {
     const { frame, film } = GATE_COLORS[def.color];
+    const hazard = def.color === 'hazard' || def.op === 'sub' || def.op === 'div';
     const w = def.w;
     const h = 2.5;
     // Leaning back towards the camera keeps the number readable from above.
@@ -743,22 +779,29 @@ export class GateModel {
     part(lean, 0, 0, 0, (k) => {
       for (const s of [-1, 1]) for (let i = 0; i < 4; i++) k.brick(0.42, h / 4, 0.5, frame[i % 2], (s * w) / 2, (i * h) / 4, 0, { pitch: 0 });
       const n = Math.max(3, Math.round((w + 0.42) / 0.85));
-      for (let i = 0; i < n; i++) k.brick((w + 0.42) / n, 0.42, 0.56, frame[i % 2], -(w + 0.42) / 2 + ((i + 0.5) * (w + 0.42)) / n, h, 0, { pitch: 0.42 });
+      for (let i = 0; i < n; i++) {
+        const stripe = hazard && i % 2 === 0 ? '#ffcf2e' : frame[i % 2];
+        k.brick((w + 0.42) / n, 0.42, 0.56, stripe, -(w + 0.42) / 2 + ((i + 0.5) * (w + 0.42)) / n, h, 0, { pitch: 0.42 });
+      }
+      if (hazard) {
+        for (const s of [-1, 1]) k.brick(0.28, 0.28, 0.28, '#ffcf2e', (s * w) / 2, h + 0.35, 0.1, { pitch: 0.35 });
+      }
     });
     this.film = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
-      uniforms: { uColor: { value: new Color(film) }, uTime: time, uPulse: { value: 0 } },
+      uniforms: { uColor: { value: new Color(film) }, uTime: time, uPulse: { value: 0 }, uHazard: { value: hazard ? 1 : 0 } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
-        varying vec2 vUv; uniform vec3 uColor; uniform float uTime, uPulse;
+        varying vec2 vUv; uniform vec3 uColor; uniform float uTime, uPulse, uHazard;
         void main() {
           vec2 e = min(vUv, 1.0 - vUv);
           float rim = exp(-min(e.x * 3.0, e.y) * 14.0);
           float band = smoothstep(0.35, 0.5, abs(fract((vUv.x + vUv.y * 0.6) * 1.6 - uTime * 0.45) - 0.5));
-          vec3 c = uColor * (0.85 + band * 0.25) + rim * 0.3 + uPulse * 0.1;
-          gl_FragColor = vec4(c, clamp(0.72 + rim * 0.2 + uPulse * 0.1, 0.0, 0.95));
+          float warn = uHazard * smoothstep(0.42, 0.5, abs(fract((vUv.x * 4.0 - vUv.y * 2.0) - uTime * 0.7) - 0.5));
+          vec3 c = mix(uColor * (0.85 + band * 0.25), vec3(1.0, 0.82, 0.12), warn * 0.55) + rim * 0.3 + uPulse * 0.1;
+          gl_FragColor = vec4(c, clamp(0.72 + rim * 0.2 + uPulse * 0.1 + warn * 0.08, 0.0, 0.95));
           #include <colorspace_fragment>
         }`,
     });
@@ -774,7 +817,7 @@ export class GateModel {
   }
 
   setValue(v: number) {
-    this.text.map = label((this.def.op === 'mul' ? '×' : '+') + v);
+    this.text.map = label(gateGlyph(this.def.op, v));
     this.text.needsUpdate = true;
     this.pulse = 1;
   }
@@ -783,10 +826,15 @@ export class GateModel {
     this.pulse = Math.min(1, this.pulse + 0.35);
   }
 
+  /** Soft emissive pulse for temporary summon gates. */
+  setGlow(on: boolean) {
+    this.glow = on ? 1 : 0;
+  }
+
   update(dt: number) {
     this.pulse *= Math.exp(-dt * 7);
-    this.film.uniforms.uPulse.value = this.pulse;
-    this.sign.scale.setScalar(1 + this.pulse * 0.16);
+    this.film.uniforms.uPulse.value = this.pulse + this.glow * (0.35 + 0.2 * Math.sin(time.value * 6));
+    this.sign.scale.setScalar(1 + this.pulse * 0.16 + this.glow * 0.04);
   }
 }
 

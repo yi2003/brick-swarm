@@ -18,10 +18,10 @@ Vite, TypeScript and Three.js. Every mesh, texture and sound is generated in cod
 | Release, or tap Space, when the ring is full | launch the golden champion |
 | Q / W / E / T | troop modes: Rapid, Spread, Shield, Bomber |
 | Bottom mode buttons | same troop switch on touch |
-| 1 / 2 / 3 | pick a roguelite upgrade card (when shown) |
+| Ult chips + ULT button / `U` | pick and fire a charged ultimate |
 | F | auto-fire |
 | R | restart (Space also retries after a loss) |
-| 1 to 5 | jump to a level (when not picking a card) |
+| 1 to 5 | jump to a level |
 | M | mute |
 | H | hide the HUD for recording; the boss's own bar stays in the scene |
 | P, or `?demo=1` | autopilot, which plays through every level |
@@ -32,9 +32,11 @@ Also in the URL: `?level=3` starts there, `?hud=0` starts clean, `?debug` expose
 
 - Five barricade bricks guard the cannon. Each monster that gets through takes one (big ones take two); when all are gone you lose.
 - `×` gates copy the unit that walks through, super bricks included. `+` gates add that many basic soldiers beside it. Side-by-side pairs are a choice: pick a path or split the crowd.
+- Base fire rate is deliberately slow — swarm size comes from gates, not cannon spam. Twin barrels add parallel streams without also multiplying trigger rate; drum / boost strips are soft-capped.
 - Crates drop toys: twin/triple barrels, airstrike jet, golem, patch kit, wind-up drum, spring swarm, bowling marble (Level 4) and glow beacon (Level 5).
-- At wave milestones a 3-card roguelite pick pauses the run so you can stack synergies (fire rate, ricochet, bomber blast, shield HP, and more).
 - Troop modes trade rate for width, armor or blast: Rapid, Spread shotgun, Shield tanks, Bomber pierce.
+- Selectable ultimates charge from combat: **Summon Gate** (temporary ×2), **Rainbow Rage** (speed + ~2× impact), **Toy UFO** (tractor-beam abduction). Pick with the chips above the troop row; fire with ULT / `U`.
+- Levels 2–5 add **red hazard gates** (`−N` / `÷2` with warning stripes) beside blue helpers, and **enemy brick outpost towers** that reinforce until destroyed — capturing one pushes the frontline and dumps friendly reinforcements.
 - Arena props sit on the lanes: chain TNT barrels, track switches that boost a strip, and bounce pads that vault bricks into the backline.
 - Bosses telegraph slam / boulder / shockwave attacks, raise a glowing shield in phase 2 (~50% HP), and expose a weak core that takes bonus damage.
 - At 1,800 soldiers the surplus turns into golden super bricks worth three each.
@@ -42,11 +44,11 @@ Also in the URL: `?level=3` starts there, `?hud=0` starts clean, `?debug` expose
 
 ## How it fits together
 
-- `game/LevelData.ts` holds everything about the five levels: lane shape, gates, crates, waves, bosses. Balance lives here.
+- `game/LevelData.ts` holds everything about the five levels: lane shape, gates, crates, towers, waves, bosses. Balance lives here.
 - `game/Lane.ts`: the simulation runs in lane space (distance off the centre line, distance along it). Curves and slopes are applied only when drawing.
 - `game/UnitSystem.ts` keeps both crowds in typed arrays, drawn as one `InstancedMesh` each, with a spatial hash grid for separation and combat and a per-unit gate bitmask.
 - `game/Backdrop.ts` draws the desk and props once, blurs them by distance from the lane and shows the result as a still background. It is redrawn when the level or window size changes.
 - `game/Kit.ts` glues studded bricks into single meshes; `game/ToyModels.ts` builds the toys from it; `game/LevelScene.ts` builds the lane.
-- `game/Game.ts` owns the loop, input, bosses, allies and level flow. `Modes.ts` / `Upgrades.ts` / `ArenaProps.ts` power the four new systems; `Hud.ts`, `VFX.ts`, `AudioEngine.ts` and `Autopilot.ts` do what their names say.
+- `game/Game.ts` owns the loop, input, bosses, allies and level flow. `Modes.ts` / `ArenaProps.ts` / `Ultimates.ts` / `Towers.ts` power the strategic systems; `Hud.ts`, `VFX.ts`, `AudioEngine.ts` and `Autopilot.ts` do what their names say.
 
 The game lowers its render resolution, then drops crowd shadows, when frames run slower than about 51 fps.

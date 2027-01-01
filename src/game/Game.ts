@@ -11,21 +11,26 @@ import { CANNON_Z, Lane, SPAWN_Z } from './Lane';
 import { LEVELS } from './LevelData';
 import type { BossDef, CrateDef, GateDef, LevelDef, Reward, WaveDef } from './LevelData';
 import { LevelScene } from './LevelScene';
-import { MODE_BY_ID, MODE_HOTKEYS, MODES } from './Modes';
+import { FIRE_RATE_CAP, MODE_BY_ID, MODE_HOTKEYS, MODES } from './Modes';
 import type { ModeId } from './Modes';
-import { buildBeacon, buildBomb, buildBoss, buildGiant, buildJet, buildMarble, CannonModel, CrateModel, crowdMaterial, GateModel, HpBar, matte, metal, monsterGeometry, plastic, soldierGeometry, time } from './ToyModels';
+import { makeTower } from './Towers';
+import type { OutpostTower } from './Towers';
+import { ULT_BY_ID, ULT_CHARGE_TIME } from './Ultimates';
+import type { UltId } from './Ultimates';
+import { buildBeacon, buildBomb, buildBoss, buildGiant, buildJet, buildMarble, buildUfo, CannonModel, CrateModel, crowdMaterial, GateModel, HpBar, matte, metal, monsterGeometry, plastic, soldierGeometry, time } from './ToyModels';
 import type { BossModel, GiantModel } from './ToyModels';
 import { FRIENDLY_CAP, UnitSystem } from './UnitSystem';
 import type { Block, GateState, Target } from './UnitSystem';
-import { UPGRADE_WAVES, freshMods, rollUpgrades } from './Upgrades';
-import type { RunMods, UpgradeDef, UpgradeId } from './Upgrades';
+import { freshMods } from './Upgrades';
+import type { RunMods } from './Upgrades';
 import { VFX } from './VFX';
 
 const CHARGE_TIME = 10;
 const BARREL_TIME = 14;
 /** Short burst — enough to feel punchy without carrying a whole wave. */
-const DRUM_TIME = 8;
-const DRUM_FIRE = 1.7;
+const DRUM_TIME = 7;
+/** Modest drum boost — stacked with cards/strips, still capped by FIRE_RATE_CAP. */
+const DRUM_FIRE = 1.3;
 const LIVES = 5;
 /** Golden supers from a spring crate; kept modest so dual gates still matter. */
 const SPRING_SUPERS = 9;
@@ -42,6 +47,8 @@ interface Gate {
   state: GateState;
   model: GateModel;
   hits: number;
+  /** Remaining life for temporary summon gates; Infinity for permanent. */
+  life: number;
 }
 interface Crate {
   def: CrateDef;
@@ -127,12 +134,17 @@ export class Game {
   mode: ModeId = 'standard';
   mods: RunMods = freshMods();
   props: ArenaProp[] = [];
-  /** True while the roguelite 3-card picker is open. */
-  picking = false;
-  upgradeOffer: UpgradeDef[] = [];
-  ownedUpgrades = new Set<UpgradeId>();
   /** Temporary boost strips created by track switches. */
   switchBoosts: { u0: number; u1: number; z0: number; z1: number; speed: number; rapid?: number; life: number }[] = [];
+  /** Selected ultimate for this run. */
+  ultId: UltId = 'summonGate';
+  /** 0..1 ultimate meter. */
+  ultMeter = 0;
+  /** Seconds remaining on the active ultimate effect. */
+  ultTime = 0;
+  towers: OutpostTower[] = [];
+  /** How far the captured frontline has pushed (lane z). Lower = further toward boss. */
+  frontline = 0;
 
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(30, 1, 5, 260);
@@ -174,8 +186,7 @@ export class Game {
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private slowFrames = 0;
   private quality = 1;
-  private pickedWaves = new Set<number>();
-  private pendingWave = -1;
+  private ufo: { model: Object3D; u: number; z: number; life: number; next: number } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement, options: { level: number; demo: boolean; clean: boolean }) {
     const r = (this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
@@ -212,7 +223,8 @@ export class Game {
       auto: () => this.toggleAuto(),
       restart: () => this.load(this.levelIndex),
       mode: (id) => this.setMode(id),
-      pickUpgrade: (i) => this.pickUpgrade(i),
+      ult: (id) => this.setUlt(id),
+      fireUlt: () => this.fireUlt(),
     });
     this.demo = options.demo;
     this.setClean(options.clean);
@@ -258,7 +270,13 @@ export class Game {
     this.gates = level.gates.map((def) => {
       const model = new GateModel(def);
       this.root.add(model.group);
-      return { def, model, hits: 0, state: { u: def.u, z: def.z, w: def.w, op: def.op, value: def.value } };
+      return {
+        def,
+        model,
+        hits: 0,
+        life: Infinity,
+        state: { u: def.u, z: def.z, w: def.w, op: def.op, value: def.value, active: true },
+      };
     });
     this.units.gates = this.gates.map((g) => g.state);
 
@@ -312,6 +330,14 @@ export class Game {
       return p;
     });
     this.switchBoosts = [];
+    this.towers = (level.towers ?? []).map((def) => {
+      const t = makeTower(def);
+      t.model.position.set(lane.x(def.u, def.z), lane.y(def.z), def.z);
+      t.bar.sprite.position.set(lane.x(def.u, def.z), lane.y(def.z) + 3.6 * (def.scale ?? 1), def.z);
+      this.root.add(t.model, t.bar.sprite);
+      return t;
+    });
+    this.frontline = 0;
 
     this.barricade = Array.from({ length: LIVES }, (_, i) => {
       const m = new Mesh(new Kit().brick(1.9, 0.5, 0.6, i % 2 ? '#ffffff' : '#f23a36', 0, 0, 0, { pitch: 0.5 }).build(), plastic);
@@ -327,24 +353,27 @@ export class Game {
     this.jet = null;
     this.marble = null;
     this.beaconProp = null;
+    if (this.ufo) {
+      this.drop(this.ufo.model);
+      this.ufo = null;
+    }
     this.emitters = [];
     this.nextWave = 0;
     this.nextWaveAt = level.waves[0].at;
     this.lives = LIVES;
     this.charge = this.clock = this.peak = this.shot = this.cooldown = this.barrelTime = this.drumTime = this.freezeTime = this.ending = this.hold = this.slow = 0;
+    this.ultMeter = 0;
+    this.ultTime = 0;
     this.barrels = 1;
     this.cannon.setBarrels(1);
     this.cannonU = 0;
     this.cardShown = false;
-    this.picking = false;
-    this.upgradeOffer = [];
-    this.ownedUpgrades = new Set();
     this.mods = freshMods();
-    this.pickedWaves = new Set();
-    this.pendingWave = -1;
     this.mode = 'standard';
     this.units.gateBonus = 0;
     this.units.ricochet = false;
+    this.units.friendSpeed = 1;
+    this.units.friendPower = 1;
     this.state = this.demo ? 'playing' : 'ready';
 
     const main = level.bosses.find((b) => b.main)!;
@@ -352,8 +381,9 @@ export class Game {
     this.hud.setBoss(main.hp, main.hp);
     this.hud.setPhase(1, false);
     this.hud.setMode(this.mode);
+    this.hud.setUlt(this.ultId);
+    this.hud.setUltMeter(0, false, false);
     this.hud.hideCard();
-    this.hud.hideUpgrades();
     this.hud.showReady(false);
     this.hud.showHint(this.state === 'ready');
     this.hud.setAuto(this.autoFire || this.demo);
@@ -489,13 +519,13 @@ export class Game {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.keys.add(e.code);
       if (e.repeat) return;
-      if (this.picking && /^(Digit|Numpad)[1-3]$/.test(e.code)) {
-        this.pickUpgrade(Number(e.code.at(-1)) - 1);
-        return;
-      }
       const mode = MODE_HOTKEYS[e.code];
       if (mode) {
         this.setMode(mode);
+        return;
+      }
+      if (e.code === 'KeyU') {
+        this.fireUlt();
         return;
       }
       if (/^(Digit|Numpad)[1-5]$/.test(e.code)) this.load(Number(e.code.at(-1)) - 1);
@@ -581,48 +611,106 @@ export class Game {
     this.hud.showToast(m.label, m.blurb, 1.4);
   }
 
-  pickUpgrade(i: number) {
-    if (!this.picking) return;
-    const card = this.upgradeOffer[i];
-    if (!card) return;
-    card.apply(this.mods);
-    this.ownedUpgrades.add(card.id);
-    this.units.gateBonus = this.mods.gateBonus;
-    this.units.ricochet = this.mods.ricochet;
-    this.picking = false;
-    this.hud.hideUpgrades();
-    this.audio.pick();
-    this.hud.showToast(card.name, card.detail, 1.8);
-    if (this.pendingWave >= 0) {
-      const i = this.pendingWave;
-      this.pendingWave = -1;
-      this.nextWave = i + 1;
-      this.spawnWaveIndex(i);
-      this.nextWaveAt = this.level.waves[i + 1]?.at ?? this.nextWaveAt + this.level.loop;
+  setUlt(id: UltId) {
+    if (this.ultId === id) return;
+    this.ultId = id;
+    this.hud.setUlt(id);
+    this.audio.mode();
+    const u = ULT_BY_ID[id];
+    this.hud.showToast(u.label, u.blurb, 1.5);
+  }
+
+  /** Spend a full ultimate meter on the selected power. */
+  fireUlt() {
+    if (this.state !== 'playing' || this.ultMeter < 1 || this.ultTime > 0) return;
+    this.begin();
+    this.ultMeter = 0;
+    const def = ULT_BY_ID[this.ultId];
+    this.ultTime = def.duration + this.mods.ultDuration;
+    this.audio.ult();
+    this.hud.setUltMeter(0, false, true);
+    this.hud.showToast(def.label + '!', def.blurb, 1.8);
+    if (this.ultId === 'summonGate') this.castSummonGate();
+    else if (this.ultId === 'rainbowRage') this.castRainbowRage();
+    else this.castToyUfo();
+  }
+
+  fillUlt(amount: number) {
+    if (this.state !== 'playing' || this.ultTime > 0) return;
+    const was = this.ultMeter;
+    this.ultMeter = Math.min(1, this.ultMeter + amount * this.mods.ultCharge);
+    if (this.ultMeter >= 1 && was < 1) {
+      this.audio.charged();
+      this.hud.showToast('Ultimate Ready!', 'Tap ULT or press U', 1.6);
     }
   }
 
-  private offerUpgrades(waveIndex: number) {
-    this.pickedWaves.add(waveIndex);
-    this.pendingWave = waveIndex;
-    this.upgradeOffer = rollUpgrades(this.ownedUpgrades, this.mode);
-    if (this.demo) {
-      this.picking = true;
-      this.pickUpgrade(0);
-      return;
+  private castSummonGate() {
+    const z = MathUtils.clamp(CANNON_Z - 9.5, SPAWN_Z + 6, -8);
+    const u = this.cannonU;
+    const def: GateDef = { u, z, w: 3.4, op: 'mul', value: 2, color: 'blue', life: this.ultTime };
+    const model = new GateModel(def);
+    model.setGlow(true);
+    this.root.add(model.group);
+    const gate: Gate = {
+      def,
+      model,
+      hits: 0,
+      life: this.ultTime,
+      state: { u, z, w: def.w, op: 'mul', value: 2, active: true },
+    };
+    this.gates.push(gate);
+    this.units.gates = this.gates.map((g) => g.state);
+    this.burst(u, z, 1.4, 28, ['#54cdfa', '#ffffff', '#ffcf2e'], 8, 0.3);
+    this.ringAt(u, z, 4.2, '#54cdfa', 0.55);
+    this.vfx.shake = Math.max(this.vfx.shake, 0.25);
+  }
+
+  private castRainbowRage() {
+    this.units.friendSpeed = 1.55;
+    this.units.friendPower = 2;
+    this.burst(this.cannonU, CANNON_Z - 2, 1.2, 36, ['#ff6ad5', '#54cdfa', '#ffcf2e', '#7CFC9A', '#ffffff'], 9, 0.32);
+    this.ringAt(this.cannonU, CANNON_Z - 2, 5, '#ff6ad5', 0.6);
+  }
+
+  private castToyUfo() {
+    if (this.ufo) this.drop(this.ufo.model);
+    const densest = this.densestEnemy();
+    const model = buildUfo();
+    model.scale.setScalar(1.15);
+    this.root.add(model);
+    this.ufo = { model, u: densest.u, z: densest.z, life: this.ultTime, next: 0 };
+    this.audio.ufo();
+    this.ringAt(densest.u, densest.z, 4.5, '#7CFC9A', 0.5);
+  }
+
+  private densestEnemy() {
+    const e = this.units.enemies;
+    if (!e.n) return { u: this.cannonU, z: -18 };
+    let bestU = 0;
+    let bestZ = -18;
+    let best = -1;
+    for (let i = 0; i < e.n; i++) {
+      if (e.hp[i] <= 0) continue;
+      let score = 0;
+      for (let j = 0; j < e.n; j++) {
+        if (e.hp[j] <= 0) continue;
+        const du = e.u[j] - e.u[i];
+        const dz = e.z[j] - e.z[i];
+        if (du * du + dz * dz < 9) score += e.big[j] ? 3 : 1;
+      }
+      if (score > best) {
+        best = score;
+        bestU = e.u[i];
+        bestZ = e.z[i];
+      }
     }
-    this.picking = true;
-    this.hud.showUpgrades(this.upgradeOffer);
+    return { u: bestU, z: bestZ };
   }
 
   // -------------------------------------------------------------- simulation
 
   update(raw: number) {
-    if (this.picking) {
-      this.pose(0);
-      this.hud.tickToast();
-      return;
-    }
     let scale = 1;
     if (this.hold > 0) {
       this.hold -= raw;
@@ -648,6 +736,7 @@ export class Game {
         this.pilot.update(this, dt);
         this.steer(MathUtils.clamp(this.pilot.target - this.cannonU, -KEY_SPEED * dt, KEY_SPEED * dt));
         if (this.charge >= 1) this.launchChampion();
+        if (this.ultMeter >= 1) this.fireUlt();
       }
       const way = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
       if (way && !this.demo) this.steer(way * KEY_SPEED * dt);
@@ -656,7 +745,12 @@ export class Game {
     }
     this.lean *= Math.exp(-dt * 9);
 
-    this.gates.forEach((g, i) => (g.state.u = this.gateU(i, 0)));
+    this.gates.forEach((g, i) => {
+      if (!g.state.active) return;
+      g.state.u = g.life < Infinity ? g.state.u : this.gateU(i, 0);
+    });
+    this.stepUlt(dt);
+    this.stepTowers(dt);
     for (const [i, b] of this.bosses.entries()) this.stepBoss(b, i, dt);
     this.stepGiants(dt);
     this.stepJet(dt);
@@ -684,8 +778,170 @@ export class Game {
     this.vfx.update(dt);
   }
 
+  private stepUlt(dt: number) {
+    if (this.ultTime > 0) {
+      this.ultTime = Math.max(0, this.ultTime - dt);
+      if (this.ultId === 'rainbowRage') {
+        this.units.friendSpeed = 1.55;
+        this.units.friendPower = 2;
+        if (this.spark >= 3) {
+          this.spark -= 3;
+          const f = this.units.friends;
+          if (f.n) {
+            const i = (Math.random() * f.n) | 0;
+            this.burst(f.u[i], f.z[i], 0.5, 1, ['#ff6ad5', '#54cdfa', '#ffcf2e'], 3, 0.14, 0.45);
+          }
+        }
+      }
+      if (this.ultId === 'toyUfo') this.stepUfo(dt);
+      for (const g of this.gates) {
+        if (g.life >= Infinity) continue;
+        g.life -= dt;
+        if (g.life <= 0 && g.state.active) {
+          g.state.active = false;
+          g.state.w = 0;
+          g.model.setGlow(false);
+          this.drop(g.model.group);
+        }
+      }
+      if (this.ultTime <= 0) this.endUlt();
+    }
+    this.hud.setUltMeter(this.ultMeter, this.ultMeter >= 1 && this.ultTime <= 0, this.ultTime > 0);
+  }
+
+  private endUlt() {
+    this.ultTime = 0;
+    this.units.friendSpeed = 1;
+    this.units.friendPower = 1;
+    if (this.ufo) {
+      this.drop(this.ufo.model);
+      this.ufo = null;
+    }
+  }
+
+  private stepUfo(dt: number) {
+    const ufo = this.ufo;
+    if (!ufo) return;
+    const aim = this.densestEnemy();
+    ufo.u += MathUtils.clamp(aim.u - ufo.u, -5 * dt, 5 * dt);
+    ufo.z += MathUtils.clamp(aim.z - ufo.z, -5 * dt, 5 * dt);
+    ufo.next -= dt;
+    const { units, lane } = this;
+    const beamR = 2.35;
+    units.each(units.enemies, ufo.u, ufo.z, beamR, (i, d) => {
+      const e = units.enemies;
+      // Lift and abduct light bricks; heavy damage on brutes.
+      if (e.big[i]) {
+        e.hp[i] -= Math.max(1, Math.round(18 * dt));
+        e.flash[i] = 1;
+        e.vy[i] = Math.max(e.vy[i], 4);
+        e.y[i] = Math.min(3.2, e.y[i] + 6 * dt);
+      } else {
+        e.y[i] += 10 * dt;
+        e.vy[i] = 2;
+        if (e.y[i] > 2.8 || d < 0.55) {
+          e.hp[i] = 0;
+          this.fillUlt(0.012);
+        }
+      }
+    });
+    for (const b of this.bosses) {
+      if (b.hp <= 0 || Math.hypot(b.def.u - ufo.u, b.z - ufo.z) > beamR + b.target.r) continue;
+      if (ufo.next <= 0) {
+        ufo.next = 0.18;
+        this.hitBoss(b, 8, ufo.u, ufo.z, 2);
+      }
+    }
+    for (const t of this.towers) {
+      if (!t.alive || Math.hypot(t.def.u - ufo.u, t.def.z - ufo.z) > beamR + 1.4) continue;
+      this.hitTower(t, Math.round(22 * dt));
+    }
+    ufo.model.position.set(lane.x(ufo.u, ufo.z), lane.y(ufo.z) + 4.4 + Math.sin(time.value * 5) * 0.2, ufo.z);
+    ufo.model.rotation.y += dt * 1.6;
+    const beam = ufo.model.getObjectByName('beam');
+    if (beam) beam.scale.set(1, 1 + Math.sin(time.value * 9) * 0.08, 1);
+    if (this.spark >= 2) {
+      this.spark -= 2;
+      this.burst(ufo.u, ufo.z, 1.2, 2, ['#7CFC9A', '#ffffff', '#54cdfa'], 4, 0.16, 0.5);
+    }
+  }
+
+  private stepTowers(dt: number) {
+    const { units, lane } = this;
+    for (const t of this.towers) {
+      if (!t.alive) continue;
+      t.hurt *= Math.exp(-dt * 10);
+      t.model.scale.setScalar((t.def.scale ?? 1) * (1 + t.hurt * 0.06));
+      t.next -= dt;
+      if (this.state === 'playing' && t.next <= 0) {
+        t.next = t.def.every;
+        const n = t.def.reinforce;
+        for (let i = 0; i < n; i++) {
+          units.spawnEnemy(t.def.u + (Math.random() - 0.5) * 2.4, t.def.z + 1.2 + Math.random() * 1.5, i % 7 === 6, true);
+        }
+        this.ringAt(t.def.u, t.def.z, 2.6, '#ff7a14', 0.3);
+      }
+      // Friends chew the outpost like a crate/boss hybrid.
+      units.each(units.friends, t.def.u, t.def.z, 1.85 * (t.def.scale ?? 1), (i) => {
+        const dmg = Math.max(1, Math.round(units.friends.hp[i] * this.mods.towerDamage));
+        if (units.friends.troop[i] === 2) this.troopBoom(units.friends.u[i], units.friends.z[i]);
+        units.friends.hp[i] = 0;
+        this.hitTower(t, dmg);
+      });
+      t.bar.sprite.position.set(lane.x(t.def.u, t.def.z), lane.y(t.def.z) + 3.6 * (t.def.scale ?? 1), t.def.z);
+      t.model.position.set(lane.x(t.def.u, t.def.z), lane.y(t.def.z), t.def.z);
+    }
+  }
+
+  private hitTower(t: OutpostTower, damage: number) {
+    if (!t.alive || this.state !== 'playing') return;
+    t.hp -= damage;
+    t.hurt = 1;
+    t.bar.set(Math.max(0, t.hp));
+    this.audio.knock();
+    this.fillUlt(0.008 * damage);
+    if (this.spark >= 1) {
+      this.spark -= 1;
+      this.burst(t.def.u, t.def.z, 1.2, 2, ['#ff7a14', '#5b2a9a', '#ffcf2e'], 5, 0.2, 0.7);
+    }
+    if (t.hp <= 0) this.destroyTower(t);
+  }
+
+  private destroyTower(t: OutpostTower) {
+    t.alive = false;
+    t.hp = 0;
+    const { u, z } = t.def;
+    this.burst(u, z, 1.4, 48, ['#5b2a9a', '#ff7a14', '#ffcf2e', '#ffffff'], 10, 0.42, 1.5);
+    this.burst(u, z, 2.6, 28, ['#f23a36', '#ffcf2e'], 9, 0.3, 1.3);
+    this.ringAt(u, z, 6, '#ff7a14', 0.7);
+    this.vfx.flash(this.lane.x(u, z), this.lane.y(z) + 2, z, 5, '#ffdf9a');
+    this.vfx.shake = Math.max(this.vfx.shake, 0.55);
+    this.audio.tower();
+    this.drop(t.model);
+    this.drop(t.bar.sprite);
+    // Frontline push: stop this tower's spawns (already dead), charge ult, dump reinforcements.
+    this.frontline = Math.min(this.frontline || z, z);
+    this.fillUlt(0.35);
+    const f = this.units.friends;
+    let made = 0;
+    for (let i = 0; i < 16; i++) {
+      if (f.n >= FRIENDLY_CAP - 1) break;
+      const a = (i / 16) * Math.PI * 2;
+      const j = f.add(u + Math.cos(a) * 0.8, z + 0.6 + (i % 4) * 0.25, i % 3 === 0 ? 3 : 1, i % 3 === 0);
+      f.vy[j] = 3 + Math.random() * 3;
+      f.kz[j] = -6;
+      made++;
+    }
+    // Brief forward lane boost so the push reads clearly.
+    this.switchBoosts.push({ u0: u - 3.2, u1: u + 3.2, z0: z + 3, z1: z - 8, speed: 1.85, rapid: 1.35, life: 6 });
+    this.hud.showToast('Outpost Captured!', `Frontline pushed · +${made} brick reinforcements`, 2.2);
+  }
+
   get firing() {
-    return this.state === 'playing' && !this.picking && (this.demo || this.autoFire || this.pointer !== null || this.keys.has('Space'));
+    if (this.state !== 'playing') return false;
+    // Autopilot briefly releases fire when a red hazard covers the aim.
+    if (this.demo && this.pilot.holdFire) return false;
+    return this.demo || this.autoFire || this.pointer !== null || this.keys.has('Space');
   }
 
   private fire(dt: number) {
@@ -701,9 +957,14 @@ export class Game {
     const wasFull = this.charge >= 1;
     this.charge = Math.min(1, this.charge + (dt / CHARGE_TIME) * this.mods.charge * (1 + 0.25 * (this.barrels - 1)) * (drum ? 1.35 : 1));
     if (this.charge >= 1 && !wasFull) this.audio.charged();
-    let rate = mode.rate * this.mods.fireRate * this.barrels * (drum ? DRUM_FIRE : 1);
+    // Passive ult drip while the cannon is chewing — combat events still do the heavy lift.
+    this.fillUlt((dt / ULT_CHARGE_TIME) * 0.35);
+    // Twin/triple barrels add parallel streams only — they must not also multiply trigger rate
+    // (that old combo turned the cannon into a firehose and made AFK hold-fire win).
+    let rate = mode.rate * Math.min(1.45, this.mods.fireRate) * (drum ? DRUM_FIRE : 1);
     for (const b of this.level.boosts) if (b.rapid && this.cannonU > b.u0 && this.cannonU < b.u1) rate *= b.rapid;
     for (const b of this.switchBoosts) if (b.rapid && this.cannonU > b.u0 && this.cannonU < b.u1) rate *= b.rapid;
+    rate = Math.min(rate, FIRE_RATE_CAP[this.mode]);
     while (this.cooldown <= 0) {
       this.cooldown += 1 / rate;
       this.fireVolley(mode);
@@ -733,7 +994,7 @@ export class Game {
   }
 
   private launchChampion() {
-    if (this.charge < 1 || this.state !== 'playing' || this.picking) return;
+    if (this.charge < 1 || this.state !== 'playing') return;
     this.charge = 0;
     this.hud.showReady(false);
     this.addGiant('champion', this.cannonU, CANNON_Z - 2, 1);
@@ -754,10 +1015,6 @@ export class Game {
     const { waves, loop } = this.level;
     while (this.clock >= this.nextWaveAt) {
       const i = this.nextWave;
-      if (UPGRADE_WAVES.has(i) && !this.pickedWaves.has(i) && i < waves.length) {
-        this.offerUpgrades(i);
-        return;
-      }
       this.nextWave++;
       this.spawnWaveIndex(i);
       this.nextWaveAt = waves[i + 1]?.at ?? this.nextWaveAt + loop;
@@ -810,8 +1067,17 @@ export class Game {
 
   private onGate(g: number, made: number, u: number, z: number) {
     const gate = this.gates[g];
+    if (!gate?.state.active) return;
     gate.model.hit();
     gate.hits++;
+    if (gate.def.op === 'sub' || gate.def.op === 'div') {
+      this.audio.hazard();
+      this.burst(u, z, 0.9, 10, ['#f0141e', '#ffcf2e', '#1a1a1a'], 6, 0.22, 0.8);
+      this.ringAt(u, z, 2.2, '#f0141e', 0.28);
+      // Small ult drip for surviving the hazard lane.
+      this.fillUlt(0.01);
+      return;
+    }
     const up = gate.def.upgrade;
     if (up && gate.state.value < up.max && gate.hits % up.every === 0) {
       gate.model.setValue(++gate.state.value);
@@ -819,6 +1085,7 @@ export class Game {
       this.audio.reward();
     }
     this.audio.gate(made + 1);
+    this.fillUlt(0.018 + Math.min(0.04, made * 0.004));
     if (this.spark >= 1) {
       this.spark -= 1;
       this.burst(u, z, 0.8, 1, ['#ffffff', '#ffd968', '#22b4f2'], 4, 0.14, 0.6);
@@ -827,6 +1094,7 @@ export class Game {
 
   private onClash(u: number, z: number, big: boolean) {
     this.audio.clash();
+    this.fillUlt(big ? 0.035 : 0.012);
     if (big) {
       this.burst(u, z, 0.8, 18, ['#ff7a14', '#5b2a9a', '#dfe7f0'], 7, 0.32);
       this.ringAt(u, z, 1.8, '#ff9d4a', 0.3);
@@ -858,6 +1126,7 @@ export class Game {
     this.vfx.shake = Math.max(this.vfx.shake, 0.3);
     this.audio.shatter(1);
     this.audio.reward();
+    this.fillUlt(0.1);
     this.drop(c.model.group);
     this.grant(reward, u, z);
   }
@@ -1193,13 +1462,14 @@ export class Game {
           this.audio.lever();
           if (p.on) {
             const half = p.def.boostHalf ?? 2;
-            this.switchBoosts.push({ u0: u - half, u1: u + half, z0: z + 2, z1: z - 10, speed: 1.7, rapid: 1.45, life: 9 });
+            this.switchBoosts.push({ u0: u - half, u1: u + half, z0: z + 2, z1: z - 10, speed: 1.55, rapid: 1.18, life: 8 });
             this.hud.showToast('Track Switch!', 'Lane boost online', 1.5);
             this.ringAt(u, z, 3, '#ffc91f', 0.4);
           }
           triggered = true;
         } else if (kind === 'tnt') {
           triggered = true;
+          this.fillUlt(0.05);
           this.detonateTnt(p);
           break;
         }
@@ -1409,6 +1679,7 @@ export class Game {
     const { lane } = this;
     const t = time.value;
     for (const g of this.gates) {
+      if (!g.state.active) continue;
       g.model.group.position.set(lane.x(g.state.u, g.state.z), lane.y(g.state.z), g.state.z);
       g.model.update(dt);
     }
