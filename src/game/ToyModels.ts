@@ -329,7 +329,7 @@ function trex(crown: boolean): BossModel {
   };
 }
 
-function gorilla(): BossModel {
+function gorilla(crown = false): BossModel {
   const mat = bossMaterial();
   const group = new Group();
   const P = '#6b35c4';
@@ -346,6 +346,10 @@ function gorilla(): BossModel {
     k.brick(2.4, 1.3, 0.3, S, 0, 1.15, 1.2, { pitch: 0 });
     k.brick(0.7, 0.7, 0.25, GOLD, 0, 1.45, 1.42, { pitch: 0 });
     for (const x of [-0.9, 0.9]) for (const y of [1.3, 2.05]) k.cylinder(0.11, 0.11, 0.12, '#8995a8', { x, y, z: 1.38, rx: Math.PI / 2 }, 10);
+    if (crown) {
+      k.brick(1.4, 0.35, 1.4, GOLD, 0, 2.55, 0, { pitch: 0.4 });
+      for (const x of [-0.45, 0, 0.45]) k.brick(0.28, 0.55, 0.28, '#fff0a8', x, 2.9, 0, { pitch: 0.28 });
+    }
   }, mat);
   const arms = [-1, 1].map((s) =>
     part(torso, s * 2.15, 2.3, 0.2, (k) => {
@@ -384,7 +388,7 @@ function gorilla(): BossModel {
   };
 }
 
-function dragon(): BossModel {
+function dragon(crown = false): BossModel {
   const mat = bossMaterial();
   const group = new Group();
   const G = '#e0283c';
@@ -397,6 +401,10 @@ function dragon(): BossModel {
     k.brick(1.6, 2.4, 0.35, O, 0, -0.2, 1.25, { pitch: 0 });
     for (let i = 0; i < 3; i++) k.brick(1.62, 0.1, 0.1, '#c96a08', 0, 0.3 + i * 0.6, 1.42, { pitch: 0, bevel: 0.02 });
     for (let i = 0; i < 3; i++) k.brick(0.45, 0.6, 0.45, T, 0, 2.4 - i * 0.75, -0.55 - i * 0.35, { pitch: 0.45 });
+    if (crown) {
+      k.brick(1.5, 0.35, 1.2, GOLD, 0, 2.7, 0.2, { pitch: 0.4 });
+      for (const x of [-0.5, 0, 0.5]) k.brick(0.28, 0.5, 0.28, '#fff0a8', x, 3.05, 0.2, { pitch: 0.28 });
+    }
   }, mat);
   for (const s of [-1, 1])
     part(group, s * 1.15, 0, 0.2, (k) => {
@@ -559,6 +567,35 @@ export function buildJet() {
   return group;
 }
 
+/** Studded bowling marble that rolls along the lane. */
+export function buildMarble() {
+  const group = new Group();
+  part(group, 0, 0, 0, (k) => {
+    k.add(new SphereGeometry(0.95, 22, 16), '#2f7df6', { y: 0.95 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const elev = i % 2 ? 0.45 : -0.2;
+      k.cylinder(0.2, 0.2, 0.16, i % 2 ? '#ffcf2e' : '#54cdfa', { x: Math.cos(a) * 0.7, y: 0.95 + elev, z: Math.sin(a) * 0.7 }, 12);
+    }
+    k.cylinder(0.26, 0.26, 0.18, '#e8453c', { y: 1.82 }, 12);
+  }, metal);
+  return group;
+}
+
+/** Glow night-light beacon — a brick lantern with a soft bulb. */
+export function buildBeacon() {
+  const group = new Group();
+  part(group, 0, 0, 0, (k) => {
+    k.brick(1.2, 0.35, 1.2, '#3a2a55', 0, 0, 0, { pitch: 0.35 });
+    k.brick(0.85, 1.1, 0.85, '#6b4f9a', 0, 0.7, 0, { pitch: 0.4 });
+    for (const s of [-1, 1]) k.brick(0.12, 1.0, 0.12, '#ffcf2e', s * 0.55, 0.75, 0.55, { pitch: 0 });
+    k.cylinder(0.55, 0.45, 0.7, '#ffe08a', { y: 1.75 }, 18);
+    k.cylinder(0.62, 0.62, 0.14, '#ffffff', { y: 2.15 }, 18);
+    k.brick(1.05, 0.18, 1.05, '#2a1c40', 0, 2.35, 0, { pitch: 0.35 });
+  }, metal);
+  return group;
+}
+
 function rewardModel(kind: Reward): Object3D {
   const g = new Group();
   if (kind === 'jet') {
@@ -597,6 +634,16 @@ function rewardModel(kind: Reward): Object3D {
       k.cylinder(0.32, 0.32, 0.55, GOLD, { y: 0.85 }, 16);
       k.cylinder(0.38, 0.38, 0.14, '#ffe08a', { y: 1.15 }, 16);
     }, metal);
+  } else if (kind === 'marble') {
+    const m = buildMarble();
+    m.scale.setScalar(0.72);
+    m.position.y = -0.35;
+    g.add(m);
+  } else if (kind === 'beacon') {
+    const m = buildBeacon();
+    m.scale.setScalar(0.72);
+    m.position.y = -0.55;
+    g.add(m);
   } else {
     const n = kind === 'twin' ? 2 : 3;
     part(g, 0, 0, 0, (k) => {

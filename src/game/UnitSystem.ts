@@ -322,6 +322,7 @@ export class UnitSystem {
     this.barrier = null;
     this.overflow = 0;
     this.cheer = 'none';
+    this.enemyPace = 1;
   }
 
   /** Total soldiers' worth on the lane, counting a super brick as three. */
@@ -342,6 +343,9 @@ export class UnitSystem {
     f.vy[i] = 2.6;
     f.kz[i] = -9;
   }
+
+  /** 1 = normal march; beacon glow can drop this toward 0 to freeze the swarm. */
+  enemyPace = 1;
 
   spawnEnemy(u: number, z: number, brute: boolean, thrown = false) {
     const e = this.enemies;
@@ -455,7 +459,7 @@ export class UnitSystem {
       if (z0 > -10) vu = Math.max(-4.5, Math.min(4.5, (this.cannonU - u0) * 2));
       e.vu[i] += (vu - e.vu[i]) * Math.min(1, dt * 4);
       e.u[i] += (e.vu[i] * 0.7 + e.ku[i]) * dt;
-      const speed = (e.big[i] ? 0.72 : 1) * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25);
+      const speed = (e.big[i] ? 0.72 : 1) * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25) * this.enemyPace;
       e.z[i] = Math.max(SPAWN_Z - 1.5, z0 + (speed + e.kz[i]) * dt);
       this.settle(e, i, dt, drag);
       for (const k of this.blocks) {

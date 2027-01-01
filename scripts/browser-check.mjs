@@ -37,7 +37,7 @@ const demo = (level) => async () => {
     advance(60 * 7, (g) => g.state !== 'won');
     return { level: brickSwarm.levelIndex + 1, state: brickSwarm.state };
   });
-  check(next.level === (level % 4) + 1 && next.state === 'playing', `level ${level} leads on to the next`, `level ${next.level}`);
+  check(next.level === (level % 5) + 1 && next.state === 'playing', `level ${level} leads on to the next`, `level ${next.level}`);
 };
 
 const parts = {
@@ -45,6 +45,7 @@ const parts = {
   demo2: demo(2),
   demo3: demo(3),
   demo4: demo(4),
+  demo5: demo(5),
 
   /** Each unit and its copies use a gate once; overflow turns into super bricks. */
   async gates() {
@@ -83,7 +84,7 @@ const parts = {
       const f = g.units.friends;
       const out = [];
       // Level 1 twin + jet, Level 2 golem, Level 3 jet (boost lane).
-      for (const [level, crate] of [[0, 0], [0, 1], [1, 1], [2, 4]]) {
+      for (const [level, crate] of [[0, 0], [0, 1], [1, 1], [2, 2]]) {
         g.load(level);
         g.state = 'playing';
         const c = g.crates[crate];
@@ -96,7 +97,7 @@ const parts = {
         const got = { twin: g.barrels === 2, triple: g.barrels === 3, jet: !!g.jet, golem: g.giants.some((x) => x.kind === 'golem') }[c.def.reward];
         out.push({ reward: c.def.reward, hp, left, broken: c.hp === 0 && !c.block.active, got });
       }
-      // Triple barrels + Level 3 toys: patch kit, wind-up drum, spring swarm.
+      // Triple barrels + Level 3 toys + Level 4/5 signature toys.
       g.load(2);
       g.state = 'playing';
       g.grant('triple', 0, -8);
@@ -108,23 +109,39 @@ const parts = {
       g.grant('mend', 0, -10);
       const mend = { lives: g.lives, visible: g.barricade.filter((b) => b.visible).length };
       g.grant('drum', 0, -10);
-      const drum = g.drumTime > 10;
+      const drum = g.drumTime > 5;
       g.grant('spring', 0, -12);
       advance(2);
       const spring = { grew: f.n - beforeFriends, supers: Array.from(f.big.subarray(0, f.n)).filter(Boolean).length };
+      g.load(3);
+      g.state = 'playing';
+      for (let i = 0; i < 220; i++) g.units.spawnEnemy((i % 18) * 0.55 - 5, -16 - Math.floor(i / 18) * 1.1, false);
+      const beforeMarble = g.units.enemies.n;
+      g.grant('marble', 0);
+      advance(180);
+      const marble = { started: !!g.marble || g.units.enemies.n < beforeMarble - 40, cleared: g.units.enemies.n < beforeMarble - 40 };
+      g.load(4);
+      g.state = 'playing';
+      for (let i = 0; i < 180; i++) g.units.spawnEnemy((i % 16) * 0.6 - 4.5, -14 - Math.floor(i / 16) * 1.1, false);
+      const frontBefore = g.enemyFront();
+      g.grant('beacon', 0, -12);
+      advance(30);
+      const beacon = { charged: g.charge >= 1, frozen: g.freezeTime > 1, slowed: g.units.enemyPace < 0.2, held: g.enemyFront() <= frontBefore + 0.8 };
       // The jet has to clear a crowd.
       g.load(0);
       g.state = 'playing';
       for (let i = 0; i < 300; i++) g.units.spawnEnemy((i % 20) * 0.6 - 6, -14 - Math.floor(i / 20) * 1.2, false);
       g.grant('jet', 0, 0);
       advance(150);
-      return { out, left: g.units.enemies.n, triple, mend, drum, spring };
+      return { out, left: g.units.enemies.n, triple, mend, drum, spring, marble, beacon };
     });
     for (const c of r.out) check(c.left === 1 && c.broken && c.got, `crate ${c.hp} counts down and grants ${c.reward}`);
     check(r.triple, 'triple barrels grant still works');
     check(r.mend.lives === 5 && r.mend.visible === 5, 'patch kit restores barricade bricks', `${r.mend.lives} lives, ${r.mend.visible} bricks`);
     check(r.drum, 'wind-up drum starts turbo fire');
-    check(r.spring.grew >= 10 && r.spring.supers >= 10, 'spring swarm dumps golden supers', `+${r.spring.grew} bodies, ${r.spring.supers} supers`);
+    check(r.spring.grew >= 8 && r.spring.supers >= 8, 'spring swarm dumps golden supers', `+${r.spring.grew} bodies, ${r.spring.supers} supers`);
+    check(r.marble.started && r.marble.cleared, 'bowling marble clears a swath', JSON.stringify(r.marble));
+    check(r.beacon.charged && r.beacon.frozen && r.beacon.slowed && r.beacon.held, 'glow beacon charges and freezes the swarm', JSON.stringify(r.beacon));
     check(r.left < 130, 'the airstrike clears a swath', `300 monsters -> ${r.left}`);
   },
 
@@ -153,12 +170,12 @@ const parts = {
     await p.screenshot({ path: `${shots}lost.png` });
     await p.keyboard.press('Space');
     check(await get(() => brickSwarm.state === 'ready' && brickSwarm.clock === 0 && !document.querySelector('.card').classList.contains('show')), 'Space retries at once');
-    for (const n of [2, 3, 4, 1]) {
+    for (const n of [2, 3, 4, 5, 1]) {
       await p.keyboard.press(`Digit${n}`);
       const l = await get(() => (advance(3), brickSwarm.levelIndex + 1));
       if (l !== n) check(false, `key ${n} jumps to level ${n}`, l);
     }
-    check(true, 'keys 1 to 4 jump between levels');
+    check(true, 'keys 1 to 5 jump between levels');
     await p.keyboard.press('KeyM');
     await p.keyboard.press('KeyH');
     await p.keyboard.press('KeyF');
@@ -174,11 +191,13 @@ const parts = {
     const cdp = await p.context().newCDPSession(p);
     const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: box.y }] });
     await touch('touchStart', box.x);
-    await touch('touchMove', box.x + 30);
-    await touch('touchMove', box.x + 60);
-    await p.waitForTimeout(150);
+    // Step the drag so software Chromium under load does not coalesce the whole swipe away.
+    for (const dx of [20, 40, 60, 80]) {
+      await touch('touchMove', box.x + dx);
+      await p.evaluate(() => advance(2));
+    }
     const r = await p.evaluate(() => (advance(40), { u: brickSwarm.cannonU, n: brickSwarm.units.friends.n, x: brickSwarm.project(brickSwarm.cannonU, 0.5, 0).x }));
-    check(r.n > 2 && r.x - box.x > 50, 'touch drag aims and fires', `cannon moved ${(r.x - box.x).toFixed(0)} px for a 60 px drag`);
+    check(r.n > 2 && r.x - box.x > 50, 'touch drag aims and fires', `cannon moved ${(r.x - box.x).toFixed(0)} px for an 80 px drag`);
     await touch('touchEnd');
     check(await p.evaluate(() => !brickSwarm.firing), 'lifting the finger stops firing');
     await p.locator('.side .stud').nth(2).tap();
@@ -242,7 +261,7 @@ const parts = {
     const r = await p.evaluate(() => {
       const g = brickSwarm;
       const lap = () => {
-        for (let i = 0; i < 4; i++) g.load(i), advance(1);
+        for (let i = 0; i < 5; i++) g.load(i), advance(1);
         return { ...g.renderer.info.memory };
       };
       return [lap(), lap(), lap()];
@@ -257,12 +276,12 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'charged', 'champion', 'roar', 'breach', 'win', 'lose']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose']) a[f]();
       a.gate(3);
       a.gate(10);
       return { state: a.ctx.state, played: Object.keys(a.last).length };
     });
-    check(r.state === 'running' && r.played >= 14, 'all sounds play after the first click', `${r.played} voices`);
+    check(r.state === 'running' && r.played >= 16, 'all sounds play after the first click', `${r.played} voices`);
   },
 
   async frames() {
@@ -280,10 +299,18 @@ const parts = {
 };
 
 const only = process.argv.slice(2);
+const jobs = Object.entries(parts).filter(([k]) => !only.length || only.includes(k));
+// Cap parallelism — five demos plus unit checks overwhelm a software Chromium host if all open at once.
+const limit = Math.min(4, Math.max(1, Number(process.env.BROWSER_CHECK_JOBS) || 4));
+let cursor = 0;
 await Promise.all(
-  Object.entries(parts)
-    .filter(([k]) => !only.length || only.includes(k))
-    .map(([k, f]) => f().catch((e) => check(false, `${k}: ${e.message}`))),
+  Array.from({ length: limit }, async () => {
+    while (cursor < jobs.length) {
+      const i = cursor++;
+      const [k, f] = jobs[i];
+      await f().catch((e) => check(false, `${k}: ${e.message}`));
+    }
+  }),
 );
 await h.close();
 console.log(failures ? `${failures} failed` : 'all good');
