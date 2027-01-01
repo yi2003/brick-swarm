@@ -32,7 +32,11 @@ export class Hud {
   private readonly primary: HTMLButtonElement;
   private readonly muteButton: HTMLButtonElement;
   private readonly autoButton: HTMLButtonElement;
+  private readonly toast: HTMLElement;
+  private readonly toastTitle: HTMLElement;
+  private readonly toastDetail: HTMLElement;
   private shownHp = -1;
+  private toastUntil = 0;
 
   constructor(actions: HudActions) {
     const top = make('div', 'top', this.root);
@@ -64,6 +68,9 @@ export class Hud {
     this.hint = make('div', 'hint', this.root);
     this.hint.innerHTML = '<b>Hold to fire</b><span>Drag left or right to aim</span>';
     this.ready = make('div', 'ready', this.root, 'Release to launch the champion!');
+    this.toast = make('div', 'toast', this.root);
+    this.toastTitle = make('b', '', this.toast);
+    this.toastDetail = make('span', '', this.toast);
 
     this.card = make('div', 'card', this.root);
     this.title = make('h1', '', this.card);
@@ -94,6 +101,19 @@ export class Hud {
   showReady(on: boolean, auto = false) {
     if (on) this.ready.textContent = auto ? 'Tap to launch the champion!' : 'Release to launch the champion!';
     this.ready.classList.toggle('show', on);
+  }
+  /** Brief pickup banner so new toys read clearly on desktop and touch. */
+  showToast(title: string, detail: string, seconds = 2.4) {
+    this.toastTitle.textContent = title;
+    this.toastDetail.textContent = detail;
+    this.toast.classList.add('show');
+    this.toastUntil = performance.now() + seconds * 1000;
+  }
+  tickToast() {
+    if (this.toastUntil && performance.now() >= this.toastUntil) {
+      this.toast.classList.remove('show');
+      this.toastUntil = 0;
+    }
   }
   setMuted(on: boolean) {
     this.muteButton.classList.toggle('off', on);

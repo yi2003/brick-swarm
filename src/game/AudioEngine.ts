@@ -147,6 +147,16 @@ export class AudioEngine {
     this.hiss('bandpass', 700, 2400, 1.4, 1.9, 0.14);
   }
 
+  /** Toy drum roll when the wind-up drum crate pops. */
+  drum() {
+    if (!this.ready('drum', 0.2)) return;
+    for (let i = 0; i < 8; i++) {
+      this.hiss('bandpass', 180 + (i % 2) * 90, 120, 1.2, 0.07, 0.28, i * 0.055);
+      this.tone('triangle', 140 + i * 18, 90, 0.08, 0.16, i * 0.055);
+    }
+    this.tone('sine', 520, 780, 0.22, 0.18, 0.42);
+  }
+
   charged() {
     if (!this.ready('charged', 0.5)) return;
     for (const [i, f] of [784, 1175, 1568].entries()) this.tone('triangle', f, f, 0.3, 0.15, i * 0.07);

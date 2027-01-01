@@ -1,4 +1,5 @@
-export type Reward = 'twin' | 'triple' | 'jet' | 'golem';
+/** Crate rewards: barrel kits, airstrike, golem, plus Level-3 toys (mend / drum / spring). */
+export type Reward = 'twin' | 'triple' | 'jet' | 'golem' | 'mend' | 'drum' | 'spring';
 export type BossKind = 'trex' | 'gorilla' | 'dragon';
 export type Biome = 'desk' | 'river' | 'track' | 'canyon';
 
@@ -163,16 +164,24 @@ export const LEVELS: LevelDef[] = [
     biome: 'track',
     lane: { half: () => 6.5, center: (z) => 2.1 * Math.sin(((z + 1) * Math.PI * 2) / 40) * smooth(0, -5, z) },
     walls: [{ u: 3.12, z0: -5, z1: -28 }],
+    // Three dual-gate pairs: early / mid on the main lane, late with a boost-lane companion.
     gates: [
-      { u: -1.62, z: -12, w: 4.4, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.38, period: 5.5 } },
-      { u: -1.62, z: -22, w: 4.2, op: 'mul', value: 6, color: 'red', slide: { amp: 2.62, period: 6.5, phase: 2 } },
-      { u: 4.81, z: -22, w: 3, op: 'add', value: 2, color: 'blue', upgrade: { every: 60, max: 4 } },
+      { u: -3.05, z: -10, w: 3.35, op: 'mul', value: 2, color: 'yellow' },
+      { u: 0.95, z: -10, w: 3.35, op: 'add', value: 2, color: 'blue' },
+      { u: -3.3, z: -16.5, w: 3.25, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.35, period: 5.5 } },
+      { u: 1.2, z: -16.5, w: 3.2, op: 'add', value: 3, color: 'blue', upgrade: { every: 55, max: 5 } },
+      { u: -2.2, z: -23.5, w: 3.55, op: 'mul', value: 6, color: 'red', slide: { amp: 1.55, period: 6.5, phase: 2 } },
+      { u: 4.81, z: -23.5, w: 3, op: 'add', value: 2, color: 'blue', upgrade: { every: 60, max: 4 } },
     ],
     crates: [
-      { u: 4.81, z: -11, hp: 15, reward: 'triple' },
-      { u: -5, z: -17, hp: 30, reward: 'jet' },
+      { u: 4.81, z: -9, hp: 10, reward: 'twin' },
+      { u: -5.15, z: -13, hp: 12, reward: 'mend' },
+      { u: 4.81, z: -18, hp: 18, reward: 'drum' },
+      { u: -5.05, z: -20.5, hp: 22, reward: 'spring' },
+      { u: 4.81, z: -26.5, hp: 28, reward: 'jet' },
+      { u: -4.9, z: -27.5, hp: 40, reward: 'golem' },
     ],
-    boosts: [{ u0: 3.12, u1: 6.5, z0: -3, z1: -28, speed: 1.9 }],
+    boosts: [{ u0: 3.12, u1: 6.5, z0: -3, z1: -28, speed: 1.9, rapid: 1.55 }],
     bosses: [
       { kind: 'trex', name: 'Mini Rex', hp: 150, melt: 20, u: -4, z: -31, scale: 0.7, advance: 0.25, roarEvery: 11, minions: 8 },
       { kind: 'trex', name: 'Mini Rex', hp: 150, melt: 20, u: 4, z: -31, scale: 0.7, advance: 0.25, roarEvery: 11, minions: 8 },
@@ -181,9 +190,10 @@ export const LEVELS: LevelDef[] = [
     waves: [
       { at: 1, n: 32, over: 3 },
       { at: 6, n: 78, over: 5, brutes: 1 },
-      { at: 13, n: 170, over: 7, brutes: 3 },
-      { at: 22, n: 285, over: 8, brutes: 6 },
-      { at: 32, n: 400, over: 8, brutes: 10 },
+      { at: 13, n: 150, over: 7, brutes: 3 },
+      // Finale eased: fewer bodies and brutes so the dual gates and toys can carry the fight.
+      { at: 22, n: 195, over: 8, brutes: 4 },
+      { at: 32, n: 250, over: 9, brutes: 5 },
     ],
     loop: 10,
     enemyStrip: { u0: -6.12, u1: 2.62, z0: -4, z1: -28 },

@@ -28,7 +28,8 @@ Also in the URL: `?level=3` starts there, `?hud=0` starts clean, `?debug` expose
 ## Rules worth knowing
 
 - Five barricade bricks guard the cannon. Each monster that gets through takes one (big ones take two); when all are gone you lose.
-- `×` gates copy the unit that walks through, super bricks included. `+` gates add that many basic soldiers beside it.
+- `×` gates copy the unit that walks through, super bricks included. `+` gates add that many basic soldiers beside it. Side-by-side pairs are a choice: pick a path or split the crowd.
+- Crates drop toys: twin/triple barrels, airstrike jet, golem, plus a patch kit (mend barricade), wind-up drum (turbo fire) and spring swarm (golden supers).
 - At 1,800 soldiers the surplus turns into golden super bricks worth three each.
 - A boss can only be chipped so fast (`melt` in `LevelData.ts`). Surplus soldiers bounce off and crowd round it. Champions, golems and bombs ignore that limit.
 
