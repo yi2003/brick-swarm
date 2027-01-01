@@ -49,6 +49,8 @@ export const LOOKS: Record<Biome, Look> = {
   river: { sun: '#fff1d2', sunPower: 2.5, sky: '#d8f2ff', ground: '#9fb37a', fill: 0.61, desk: ['#cf9a5c', '#7c481b'], fence: ['#ffffff', '#ff7a5c'], wall: '#ffc91f' },
   track: { sun: '#ffdca0', sunPower: 2.5, sky: '#ffeede', ground: '#b5764a', fill: 0.58, desk: ['#b67a45', '#6a3712'], fence: ['#f23a36', '#ffffff', '#f23a36', '#ffc91f'], wall: '#2f7df6' },
   canyon: { sun: '#ffcf96', sunPower: 2.7, sky: '#ffe3cf', ground: '#a55f3c', fill: 0.58, desk: ['#a8693a', '#59290d'], fence: ['#ff8a1c', '#12a594', '#ffc91f'], wall: '#7a45d6' },
+  // Warm attic boards under cool window light; glow-stick fence colours.
+  attic: { sun: '#ffd7b8', sunPower: 2.35, sky: '#d7e4ff', ground: '#8d6a45', fill: 0.5, desk: ['#9a6a3d', '#4d2a12'], fence: ['#7CFC9A', '#FF6AD5', '#54cdfa', '#ffcf2e'], wall: '#b48cff' },
 };
 
 export const SUN_OFFSET = [-13, 27, 11] as const;
@@ -224,6 +226,26 @@ const props: Record<string, Prop> = {
       k.add(new TorusGeometry(2.97, 0.3, 8, 48), '#2f7df6', { y: 3, rx: 1.2, ry: 1.9 });
     });
   },
+  boxes(seed) {
+    const r = rng(seed);
+    const tones = ['#c9854a', '#e8c28a', '#a86a38', '#f0d4a4', '#8d5528'];
+    return solid((k) => {
+      let y = 0;
+      for (let i = 0; i < 3; i++) {
+        const w = 5.2 - i * 0.55 + r() * 0.8;
+        const d = 4.4 - i * 0.35;
+        const h = 2.4 + r() * 0.7;
+        k.brick(w, h, d, tones[(i + Math.floor(r() * 3)) % 5], (r() - 0.5) * 0.8, y, (r() - 0.5) * 0.6, { pitch: 0, bevel: 0.14, ry: (r() - 0.5) * 0.35 });
+        k.brick(w * 0.92, 0.18, d * 0.92, '#fff6df', 0, y + h, 0, { pitch: 0, bevel: 0.05 });
+        y += h;
+      }
+      // A couple of glow sticks leaning on the stack.
+      for (const [i, c] of ['#7CFC9A', '#FF6AD5', '#54cdfa'].entries()) {
+        const a = 0.4 + i * 0.35;
+        k.cylinder(0.22, 0.22, 5.5, c, { x: 2.6 + i * 0.45, y: 2.4, z: 1.2, rz: a, rx: -0.2 }, 10);
+      }
+    }, matte);
+  },
   ruler() {
     const [c, ctx] = canvas(1024, 128);
     paintGrain(ctx, 0, 0, 1024, 128, '#f5cf7e', '#a8713a', 9, 0.6);
@@ -255,6 +277,11 @@ const LAYOUTS: Record<Biome, Placement[]> = {
   canyon: [
     ['blocks', -17.2, -5, 0.2, 1.1], ['blocks', 17.2, -39, 0.9, 1.2], ['ball', -18.2, -42, 0, 1.2], ['bricks', 18.2, -6, 0.3, 1], ['books', 33, -18, -0.3, 1.3], ['blocks', -33, -22, 0.4, 1.6], ['ball', 40, -46, 0, 1.6],
     ['bricks', -27, -3, 0, 1.2], ['succulent', -46, -46, 0, 1.5], ['crayons', 25, -2, 0.5, 1.2], ['blocks', -10, -61, 0.5, 1.4], ['pencils', 14, -60, 0, 1.3],
+  ],
+  attic: [
+    ['boxes', -16.5, -6, 0.2, 1.05], ['boxes', 16.8, -38, -0.4, 1.15], ['tape', -17.2, -40, 0.5, 1], ['bricks', 17.5, -8, 0.3, 0.95], ['books', 31, -20, -0.4, 1.25],
+    ['boxes', -32, -18, 0.6, 1.35], ['ball', 38, -44, 0, 1.45], ['crayons', 24, -2, 0.4, 1.1], ['pencils', -28, -3, 0.8, 1.05], ['mug', -44, -44, 0.2, 1.35],
+    ['boxes', -12, -58, 0.3, 1.3], ['blocks', 12, -60, 0.5, 1.25], ['tape', 42, -12, 0, 1.1],
   ],
 };
 
@@ -307,8 +334,11 @@ function buildTabletop(biome: Biome) {
     flat(new Mesh(bank(-6.4, -30.6, 1), new MeshStandardMaterial({ color: '#e9fbff', roughness: 0.8 })), 0.16);
     flat(new Mesh(bank(-7, -30, 1), new MeshPhysicalMaterial({ map: riverTexture(), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05 })), 0.24);
   }
-  if (biome === 'track' || biome === 'canyon') {
-    const weave = rugTexture(biome === 'track' ? ['#f6e7cd', '#69b7c9', '#f6e7cd', '#ef8f6b'] : ['#f3dcc0', '#8a6bd1', '#f3dcc0', '#f0a24a'], 5);
+  if (biome === 'track' || biome === 'canyon' || biome === 'attic') {
+    const weave = rugTexture(
+      biome === 'track' ? ['#f6e7cd', '#69b7c9', '#f6e7cd', '#ef8f6b'] : biome === 'canyon' ? ['#f3dcc0', '#8a6bd1', '#f3dcc0', '#f0a24a'] : ['#e8d5b5', '#7a5a9a', '#e8d5b5', '#54cdfa'],
+      5,
+    );
     weave.repeat.set(4.5, 5);
     flat(new Mesh(new PlaneGeometry(58, 64), new MeshStandardMaterial({ map: weave, roughness: 1 })), 0.12);
     scene.children.at(-1)!.position.z = -22;

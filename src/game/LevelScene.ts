@@ -20,7 +20,7 @@ export class LevelScene {
 
   constructor(private readonly level: LevelDef, private readonly lane: Lane, look: Look) {
     const { biome } = level;
-    const floor = { desk: 'planks', river: 'sticks', track: 'plate', canyon: 'blocks' } as const;
+    const floor = { desk: 'planks', river: 'sticks', track: 'plate', canyon: 'blocks', attic: 'planks' } as const;
     const gap = level.drawbridge;
     const mat = new MeshStandardMaterial({ map: floorTexture(floor[biome], 3), roughness: biome === 'track' ? 0.35 : 0.62 });
     const deep = biome === 'canyon';
@@ -40,6 +40,7 @@ export class LevelScene {
     if (biome === 'river') this.buildSticks();
     if (biome === 'canyon') this.buildCanyon();
     if (biome === 'track') this.buildRailway();
+    if (biome === 'attic') this.buildAttic();
 
     // Catches live shadows on top of the baked desk picture.
     const catcher = new Mesh(new PlaneGeometry(40, 66), new ShadowMaterial({ color: '#3a1c08', opacity: 0.38 }));
@@ -231,6 +232,35 @@ export class LevelScene {
         for (const s of [-1, 1]) k.brick(0.6, 2.3, 1.6, s > 0 ? '#e8745a' : '#58a99c', x + s * 1.15, 0, z, { pitch: 0, bevel: 0.1 });
         k.brick(3.1, 0.7, 1.8, '#f4b73a', x, 2.3, z, { pitch: 0, bevel: 0.1 });
       }
+    }, matte);
+  }
+
+  /** Cardboard box stacks and leaning glow sticks along the attic zig-zag. */
+  private buildAttic() {
+    const r = rng(41);
+    const boxes = ['#c9854a', '#e8c28a', '#a86a38', '#f0d4a4'];
+    const sticks = ['#7CFC9A', '#FF6AD5', '#54cdfa', '#ffcf2e'];
+    this.solid((k) => {
+      for (const s of [-1, 1])
+        for (let z = 2; z > -44; z -= 5.2) {
+          const outer = this.lane.halfAt(z);
+          const x = s * (outer + 1.7 + r() * 0.4);
+          const y0 = this.lane.y(z);
+          let y = 0;
+          const tiers = 2 + (Math.abs(z / 5) | 0) % 2;
+          for (let t = 0; t < tiers; t++) {
+            const h = 1.1 + r() * 0.45;
+            k.brick(1.8 - t * 0.15, h, 2.1, boxes[(t + Math.floor(r() * 4)) % 4], x, y, z + (r() - 0.5) * 0.4, { pitch: 0, bevel: 0.1, ry: (r() - 0.5) * 0.25 });
+            y += h;
+          }
+          if (r() > 0.4) {
+            const c = sticks[Math.floor(r() * sticks.length)];
+            k.cylinder(0.14, 0.14, 2.8 + r(), c, { x: x + s * 0.9, y: y0 + 1.4, z: z + 0.6, rz: s * (0.35 + r() * 0.4) }, 10);
+          }
+        }
+      // Soft loft beams over the far chest.
+      for (const s of [-1, 1]) k.brick(0.55, 0.45, 18, '#8d5a30', s * 6.5, 4.2, -28, { pitch: 0, bevel: 0.08 });
+      k.brick(14, 0.4, 0.55, '#8d5a30', 0, 4.4, -20, { pitch: 0, bevel: 0.08 });
     }, matte);
   }
 

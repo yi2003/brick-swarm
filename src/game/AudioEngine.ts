@@ -157,6 +157,23 @@ export class AudioEngine {
     this.tone('sine', 520, 780, 0.22, 0.18, 0.42);
   }
 
+  /** Hard plastic marble rolling and knocking studs. */
+  marble() {
+    if (!this.ready('marble', 0.25)) return;
+    this.tone('sine', 220, 90, 0.35, 0.22);
+    this.hiss('bandpass', 420, 900, 0.7, 0.45, 0.22);
+    for (let i = 0; i < 5; i++) this.tone('triangle', 180 + i * 40, 110, 0.1, 0.14, 0.08 + i * 0.07);
+  }
+
+  /** Soft night-light hum when the glow beacon fires. */
+  beacon() {
+    if (!this.ready('beacon', 0.3)) return;
+    this.tone('sine', 330, 660, 0.55, 0.2);
+    this.tone('triangle', 520, 1040, 0.7, 0.12, 0.05);
+    this.tone('sine', 880, 1320, 0.45, 0.1, 0.18);
+    this.hiss('lowpass', 1400, 400, 0.5, 0.55, 0.14);
+  }
+
   charged() {
     if (!this.ready('charged', 0.5)) return;
     for (const [i, f] of [784, 1175, 1568].entries()) this.tone('triangle', f, f, 0.3, 0.15, i * 0.07);

@@ -9,7 +9,7 @@ import { CANNON_Z, Lane, SPAWN_Z } from './Lane';
 import { LEVELS } from './LevelData';
 import type { BossDef, CrateDef, GateDef, LevelDef, Reward, WaveDef } from './LevelData';
 import { LevelScene } from './LevelScene';
-import { buildBomb, buildBoss, buildGiant, buildJet, CannonModel, CrateModel, crowdMaterial, GateModel, HpBar, matte, metal, monsterGeometry, plastic, soldierGeometry, time } from './ToyModels';
+import { buildBeacon, buildBomb, buildBoss, buildGiant, buildJet, buildMarble, CannonModel, CrateModel, crowdMaterial, GateModel, HpBar, matte, metal, monsterGeometry, plastic, soldierGeometry, time } from './ToyModels';
 import type { BossModel, GiantModel } from './ToyModels';
 import { FRIENDLY_CAP, UnitSystem } from './UnitSystem';
 import type { Block, GateState, Target } from './UnitSystem';
@@ -18,10 +18,14 @@ import { VFX } from './VFX';
 const FIRE_RATE = 7;
 const CHARGE_TIME = 10;
 const BARREL_TIME = 14;
-const DRUM_TIME = 12;
-const DRUM_FIRE = 2.25;
+/** Short burst — enough to feel punchy without carrying a whole wave. */
+const DRUM_TIME = 8;
+const DRUM_FIRE = 1.7;
 const LIVES = 5;
-const SPRING_SUPERS = 14;
+/** Golden supers from a spring crate; kept modest so dual gates still matter. */
+const SPRING_SUPERS = 9;
+/** Beacon freezes the enemy march for this many seconds. */
+const BEACON_FREEZE = 3.2;
 const KEY_SPEED = 15;
 const SOLDIER_BITS = ['#22b4f2', '#0b62b8', '#c9f1ff'];
 const MONSTER_BITS = ['#5b2a9a', '#ff7a14', '#8a4fd0'];
@@ -119,11 +123,14 @@ export class Game {
   private giants: Giant[] = [];
   private bombs: Bomb[] = [];
   private jet: { model: Object3D; z: number; next: number } | null = null;
+  private marble: { model: Object3D; u: number; z: number; next: number } | null = null;
+  private beaconProp: { model: Object3D; life: number } | null = null;
   private emitters: Emitter[] = [];
   private nextWave = 0;
   private nextWaveAt = 0;
   private barrelTime = 0;
   private drumTime = 0;
+  private freezeTime = 0;
   private shot = 0;
   private cooldown = 0;
   private lean = 0;
@@ -254,11 +261,13 @@ export class Game {
     this.giants = [];
     this.bombs = [];
     this.jet = null;
+    this.marble = null;
+    this.beaconProp = null;
     this.emitters = [];
     this.nextWave = 0;
     this.nextWaveAt = level.waves[0].at;
     this.lives = LIVES;
-    this.charge = this.clock = this.peak = this.shot = this.cooldown = this.barrelTime = this.drumTime = this.ending = this.hold = this.slow = 0;
+    this.charge = this.clock = this.peak = this.shot = this.cooldown = this.barrelTime = this.drumTime = this.freezeTime = this.ending = this.hold = this.slow = 0;
     this.barrels = 1;
     this.cannon.setBarrels(1);
     this.cannonU = 0;
@@ -404,7 +413,7 @@ export class Game {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.keys.add(e.code);
       if (e.repeat) return;
-      if (/^(Digit|Numpad)[1-4]$/.test(e.code)) this.load(Number(e.code.at(-1)) - 1);
+      if (/^(Digit|Numpad)[1-5]$/.test(e.code)) this.load(Number(e.code.at(-1)) - 1);
       switch (e.code) {
         case 'Space':
         case 'Enter':
@@ -518,6 +527,20 @@ export class Game {
     for (const [i, b] of this.bosses.entries()) this.stepBoss(b, i, dt);
     this.stepGiants(dt);
     this.stepJet(dt);
+    this.stepMarble(dt);
+    if (this.beaconProp) {
+      this.beaconProp.life -= dt;
+      this.beaconProp.model.rotation.y += dt * 2.4;
+      this.beaconProp.model.position.y += Math.sin(time.value * 6) * 0.01;
+      if (this.beaconProp.life <= 0) {
+        this.drop(this.beaconProp.model);
+        this.beaconProp = null;
+      }
+    }
+    if (this.freezeTime > 0) {
+      this.freezeTime = Math.max(0, this.freezeTime - dt);
+      this.units.enemyPace = this.freezeTime > 0 ? 0.08 : 1;
+    } else this.units.enemyPace = 1;
     this.units.cannonU = this.cannonU;
     this.units.step(dt);
     this.peak = Math.max(this.peak, this.units.friends.n);
@@ -697,8 +720,41 @@ export class Game {
       this.hud.showToast('Wind-up Drum!', 'Turbo fire for a few seconds');
     } else if (reward === 'spring') {
       this.grantSpring(u, z);
+    } else if (reward === 'marble') {
+      this.grantMarble(u);
+    } else if (reward === 'beacon') {
+      this.grantBeacon(u, z);
     } else this.addGiant('golem', u, z - 1.5, 16);
     if (reward === 'golem') this.hud.showToast('Brick Golem!', 'A giant marches for you');
+  }
+
+  private grantMarble(u: number) {
+    if (this.marble) this.drop(this.marble.model);
+    const model = buildMarble();
+    model.scale.setScalar(1.25);
+    this.root.add(model);
+    this.marble = { model, u, z: -2, next: -2 };
+    this.audio.marble();
+    this.burst(u, -2, 1.2, 20, ['#2f7df6', '#54cdfa', '#ffcf2e'], 7, 0.22);
+    this.hud.showToast('Bowling Marble!', 'It rolls the lane clear');
+  }
+
+  private grantBeacon(u: number, z: number) {
+    this.charge = 1;
+    this.freezeTime = BEACON_FREEZE;
+    this.units.enemyPace = 0.08;
+    this.audio.beacon();
+    this.audio.charged();
+    if (this.beaconProp) this.drop(this.beaconProp.model);
+    const model = buildBeacon();
+    model.scale.setScalar(1.1);
+    model.position.set(this.lane.x(u, z), this.lane.y(z) + 1.2, z);
+    this.root.add(model);
+    this.beaconProp = { model, life: 1.1 };
+    this.burst(u, z, 2.2, 36, ['#ffe08a', '#ffffff', '#b48cff', '#54cdfa'], 9, 0.32, 1.4);
+    this.ringAt(u, z, 6, '#ffe08a', 0.7);
+    this.vfx.flash(this.lane.x(u, z), this.lane.y(z) + 3, z, 8, '#fff6c8');
+    this.hud.showToast('Glow Beacon!', 'Champion ready — swarm frozen!');
   }
 
   private grantMend() {
@@ -887,6 +943,39 @@ export class Game {
       }
     }
     this.giants = this.giants.filter((g) => g.hp > 0);
+  }
+
+  private stepMarble(dt: number) {
+    const { marble, units, lane } = this;
+    if (!marble) return;
+    marble.z -= 16 * dt;
+    while (marble.z < marble.next && marble.next > -44) {
+      marble.next -= 1.8;
+      units.each(units.enemies, marble.u, marble.next, 2.6, (i, d) => {
+        const hurt = Math.min(units.enemies.hp[i], d < 1.1 ? 3 : 1);
+        units.enemies.hp[i] -= hurt;
+        units.knock(units.enemies, i, marble.u, marble.next + 1.4, 11 * (1 - d / 2.6));
+        this.onClash(units.enemies.u[i], units.enemies.z[i], false);
+      });
+      for (const c of this.crates) if (c.hp > 0 && Math.abs(c.def.u - marble.u) < 2.4 && Math.abs(c.def.z - marble.next) < 1.6) this.breakCrate(c);
+      if (units.barrier && marble.next < units.barrier.z0 + 0.8) this.onBridge(2, marble.u, marble.next);
+      for (const b of this.bosses) {
+        if (b.hp <= 0 || Math.hypot(b.def.u - marble.u, b.z - marble.next) > b.target.r + 1.2) continue;
+        this.hitBoss(b, 35, marble.u, marble.next);
+      }
+      if (this.spark >= 1) {
+        this.spark -= 1;
+        this.burst(marble.u, marble.next, 0.9, 4, ['#2f7df6', '#ffcf2e', '#ffffff'], 5, 0.18, 0.7);
+      }
+    }
+    if (marble.z < -48) {
+      this.drop(marble.model);
+      this.marble = null;
+      return;
+    }
+    marble.model.position.set(lane.x(marble.u, Math.max(-46, marble.z)), lane.y(marble.z) + 0.95, marble.z);
+    marble.model.rotation.x -= dt * 10;
+    marble.model.rotation.z = Math.sin(time.value * 8) * 0.08;
   }
 
   private stepJet(dt: number) {

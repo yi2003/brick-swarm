@@ -1,7 +1,10 @@
-/** Crate rewards: barrel kits, airstrike, golem, plus Level-3 toys (mend / drum / spring). */
-export type Reward = 'twin' | 'triple' | 'jet' | 'golem' | 'mend' | 'drum' | 'spring';
+/**
+ * Crate rewards: barrel kits, airstrike, golem, Level-3 toys (mend / drum / spring),
+ * plus Level-4 marble and Level-5 beacon.
+ */
+export type Reward = 'twin' | 'triple' | 'jet' | 'golem' | 'mend' | 'drum' | 'spring' | 'marble' | 'beacon';
 export type BossKind = 'trex' | 'gorilla' | 'dragon';
-export type Biome = 'desk' | 'river' | 'track' | 'canyon';
+export type Biome = 'desk' | 'river' | 'track' | 'canyon' | 'attic';
 
 export interface LaneShape {
   half(z: number): number;
@@ -173,13 +176,12 @@ export const LEVELS: LevelDef[] = [
       { u: -2.2, z: -23.5, w: 3.55, op: 'mul', value: 6, color: 'red', slide: { amp: 1.55, period: 6.5, phase: 2 } },
       { u: 4.81, z: -23.5, w: 3, op: 'add', value: 2, color: 'blue', upgrade: { every: 60, max: 4 } },
     ],
+    // Four earned crates (was six) — twin opener, one mid toy, late jet, golem closer.
     crates: [
-      { u: 4.81, z: -9, hp: 10, reward: 'twin' },
-      { u: -5.15, z: -13, hp: 12, reward: 'mend' },
-      { u: 4.81, z: -18, hp: 18, reward: 'drum' },
-      { u: -5.05, z: -20.5, hp: 22, reward: 'spring' },
-      { u: 4.81, z: -26.5, hp: 28, reward: 'jet' },
-      { u: -4.9, z: -27.5, hp: 40, reward: 'golem' },
+      { u: 4.81, z: -9, hp: 12, reward: 'twin' },
+      { u: -5.15, z: -15.5, hp: 18, reward: 'drum' },
+      { u: 4.81, z: -22, hp: 26, reward: 'jet' },
+      { u: -4.9, z: -27.5, hp: 42, reward: 'golem' },
     ],
     boosts: [{ u0: 3.12, u1: 6.5, z0: -3, z1: -28, speed: 1.9, rapid: 1.55 }],
     bosses: [
@@ -190,10 +192,10 @@ export const LEVELS: LevelDef[] = [
     waves: [
       { at: 1, n: 32, over: 3 },
       { at: 6, n: 78, over: 5, brutes: 1 },
-      { at: 13, n: 150, over: 7, brutes: 3 },
-      // Finale eased: fewer bodies and brutes so the dual gates and toys can carry the fight.
-      { at: 22, n: 195, over: 8, brutes: 4 },
-      { at: 32, n: 250, over: 9, brutes: 5 },
+      { at: 13, n: 160, over: 7, brutes: 3 },
+      // Between the original brutal finale and the too-easy PR #1 pass.
+      { at: 22, n: 245, over: 8, brutes: 5 },
+      { at: 32, n: 340, over: 8, brutes: 8 },
     ],
     loop: 10,
     enemyStrip: { u0: -6.12, u1: 2.62, z0: -4, z1: -28 },
@@ -209,26 +211,81 @@ export const LEVELS: LevelDef[] = [
       { u: -4.25, z0: -13, z1: -27 },
       { u: 4.25, z0: -13, z1: -27 },
     ],
+    // Three dual-gate pairs after the drawbridge; side pockets hold the crates.
     gates: [
-      { u: 0, z: -15, w: 4.1, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.25, period: 5 } },
-      { u: 0, z: -25, w: 3.9, op: 'mul', value: 8, color: 'red', slide: { amp: 2.5, period: 6, phase: 1.5 } },
+      { u: -2.05, z: -14, w: 3.3, op: 'mul', value: 2, color: 'yellow' },
+      { u: 2.05, z: -14, w: 3.3, op: 'add', value: 2, color: 'blue' },
+      { u: -2.15, z: -20, w: 3.2, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.55, period: 5.8 } },
+      { u: 2.15, z: -20, w: 3.15, op: 'add', value: 3, color: 'blue', upgrade: { every: 50, max: 5 } },
+      { u: -2.0, z: -26, w: 3.4, op: 'mul', value: 7, color: 'red', slide: { amp: 1.35, period: 6.2, phase: 1.2 } },
+      { u: 2.05, z: -26, w: 3.2, op: 'add', value: 2, color: 'blue', upgrade: { every: 70, max: 4 } },
     ],
+    // Signature toy: bowling marble. Twin opener, jet mid, golem closer — four crates total.
     crates: [
-      { u: -5.88, z: -17, hp: 15, reward: 'triple' },
-      { u: 5.88, z: -17, hp: 30, reward: 'jet' },
-      { u: 5.88, z: -23, hp: 70, reward: 'golem' },
+      { u: -5.88, z: -16, hp: 14, reward: 'twin' },
+      { u: 5.88, z: -19, hp: 20, reward: 'marble' },
+      { u: -5.88, z: -23.5, hp: 28, reward: 'jet' },
+      { u: 5.88, z: -26, hp: 48, reward: 'golem' },
     ],
-    boosts: [],
+    boosts: [{ u0: 4.35, u1: 7.4, z0: -12, z1: -28, speed: 1.7, rapid: 1.4 }],
     drawbridge: { z0: -7, z1: -10.5, hp: 5 },
-    bosses: [{ kind: 'dragon', name: 'Mega Brick Dragon', hp: 1200, melt: 34, u: 0, z: -39.5, scale: 1.35, main: true, roarEvery: 7.5, minions: 90 }],
+    bosses: [
+      { kind: 'dragon', name: 'Cliff Drake', hp: 180, melt: 22, u: -4.2, z: -31.5, scale: 0.72, advance: 0.22, roarEvery: 10, minions: 10 },
+      { kind: 'dragon', name: 'Cliff Drake', hp: 180, melt: 22, u: 4.2, z: -31.5, scale: 0.72, advance: 0.22, roarEvery: 10, minions: 10 },
+      { kind: 'dragon', name: 'Mega Brick Dragon', hp: 1100, melt: 33, u: 0, z: -39.5, scale: 1.4, main: true, crown: true, roarEvery: 7.5, minions: 78 },
+    ],
     waves: [
-      { at: 1, n: 40, over: 3 },
-      { at: 7, n: 105, over: 5, brutes: 2 },
-      { at: 14, n: 215, over: 7, brutes: 4 },
-      { at: 23, n: 340, over: 8, brutes: 8 },
-      { at: 33, n: 460, over: 8, brutes: 12 },
+      { at: 1, n: 38, over: 3 },
+      { at: 7, n: 95, over: 5, brutes: 2 },
+      { at: 14, n: 185, over: 7, brutes: 4 },
+      { at: 23, n: 275, over: 8, brutes: 6 },
+      { at: 33, n: 365, over: 8, brutes: 9 },
     ],
     loop: 10,
     enemyStrip: { u0: -3.75, u1: 3.75, z0: -11, z1: -27 },
+  },
+  {
+    name: 'Glow-Stick Attic',
+    biome: 'attic',
+    lane: {
+      half: (z) => 7.1 - 1.55 * smooth(-7, -13, z) + 1.35 * smooth(-17, -21, z) - 1.25 * smooth(-26, -31, z) + 1.6 * smooth(-35, -39, z),
+      center: (z) => 2.55 * Math.sin(((z + 1.5) * Math.PI * 2) / 34) * smooth(0, -5, z),
+      height: (z) => 0.5 + 1.05 * smooth(-4, -11, z) * (1 - 0.55 * smooth(-28, -35, z)),
+    },
+    walls: [
+      { u: -2.55, z0: -8, z1: -17 },
+      { u: 2.75, z0: -19, z1: -29 },
+    ],
+    // Dual choices weave with the zig-zag: early fork, mid pinch, late boost companion.
+    gates: [
+      { u: 1.35, z: -11, w: 3.2, op: 'mul', value: 3, color: 'yellow' },
+      { u: 4.55, z: -11, w: 3.0, op: 'add', value: 2, color: 'blue' },
+      { u: -3.35, z: -18, w: 3.15, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.7, period: 5.4 } },
+      { u: 0.15, z: -18, w: 3.1, op: 'add', value: 3, color: 'blue', upgrade: { every: 55, max: 5 } },
+      { u: -3.9, z: -25.5, w: 3.25, op: 'mul', value: 7, color: 'red', slide: { amp: 1.2, period: 6.4, phase: 1.8 } },
+      { u: 0.55, z: -25.5, w: 3.05, op: 'add', value: 2, color: 'blue', upgrade: { every: 65, max: 4 } },
+    ],
+    // Signature toy: glow beacon. Twin opener, jet mid, golem closer.
+    crates: [
+      { u: -5.55, z: -12.5, hp: 14, reward: 'twin' },
+      { u: 5.55, z: -17, hp: 22, reward: 'beacon' },
+      { u: -5.7, z: -23, hp: 30, reward: 'jet' },
+      { u: 5.4, z: -28, hp: 52, reward: 'golem' },
+    ],
+    boosts: [{ u0: -7.0, u1: -3.2, z0: -6, z1: -30, speed: 1.85, rapid: 1.45 }],
+    bosses: [
+      { kind: 'trex', name: 'Attic Hatchling', hp: 160, melt: 20, u: -4.4, z: -32, scale: 0.68, advance: 0.28, roarEvery: 11, minions: 9 },
+      { kind: 'trex', name: 'Attic Hatchling', hp: 160, melt: 20, u: 4.4, z: -32, scale: 0.68, advance: 0.28, roarEvery: 11, minions: 9 },
+      { kind: 'gorilla', name: 'Glow Goliath Gorilla', hp: 1250, melt: 34, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, roarEvery: 7.2, minions: 85 },
+    ],
+    waves: [
+      { at: 1, n: 36, over: 3 },
+      { at: 7, n: 100, over: 5, brutes: 2 },
+      { at: 14, n: 195, over: 7, brutes: 4 },
+      { at: 23, n: 290, over: 8, brutes: 7 },
+      { at: 33, n: 385, over: 8, brutes: 10 },
+    ],
+    loop: 10,
+    enemyStrip: { u0: -5.8, u1: 5.8, z0: -5, z1: -30 },
   },
 ];
