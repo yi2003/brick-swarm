@@ -1,0 +1,22 @@
+{
+  "name": "brick-swarm",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Brick Swarm — a tabletop wind-up toy brick crowd-cannon game. Fully procedural, no asset files.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check:browser": "node scripts/browser-check.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
