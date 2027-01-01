@@ -192,6 +192,36 @@ export class AudioEngine {
     this.tone('triangle', 420, 900, 0.1, 0.12, 0.02);
   }
 
+  /** Harsh warning sting when a red hazard gate eats bricks. */
+  hazard() {
+    if (!this.ready('hazard', 0.12)) return;
+    this.tone('square', 220, 90, 0.16, 0.2);
+    this.tone('sawtooth', 160, 70, 0.2, 0.12);
+    this.hiss('bandpass', 900, 300, 2, 0.18, 0.22);
+  }
+
+  /** Ultimate ready / fire fanfare. */
+  ult() {
+    if (!this.ready('ult', 0.15)) return;
+    [392, 523, 659, 784].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.22, 0.14, i * 0.045));
+    this.hiss('bandpass', 1800, 900, 1.4, 0.25, 0.12, 0.08);
+  }
+
+  /** Soft UFO tractor hum. */
+  ufo() {
+    if (!this.ready('ufo', 0.25)) return;
+    this.tone('sine', 180, 320, 0.55, 0.16);
+    this.tone('triangle', 240, 420, 0.7, 0.1, 0.05);
+    this.hiss('lowpass', 700, 220, 0.6, 0.6, 0.12);
+  }
+
+  /** Outpost tower collapse. */
+  tower() {
+    if (!this.ready('tower', 0.2)) return;
+    this.tone('sine', 140, 48, 0.35, 0.45);
+    this.shatter(1.1);
+  }
+
   /** Soft night-light hum when the glow beacon fires. */
   beacon() {
     if (!this.ready('beacon', 0.3)) return;

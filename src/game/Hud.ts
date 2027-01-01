@@ -1,7 +1,8 @@
 import { LEVELS } from './LevelData';
 import { MODES } from './Modes';
 import type { ModeId } from './Modes';
-import type { UpgradeDef } from './Upgrades';
+import { ULTIMATES } from './Ultimates';
+import type { UltId } from './Ultimates';
 
 export interface HudActions {
   level(i: number): void;
@@ -10,7 +11,8 @@ export interface HudActions {
   auto(): void;
   restart(): void;
   mode(id: ModeId): void;
-  pickUpgrade(i: number): void;
+  ult(id: UltId): void;
+  fireUlt(): void;
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement, text = '') {
@@ -30,6 +32,9 @@ export class Hud {
   private readonly bossHp: HTMLElement;
   private readonly picks: HTMLButtonElement[] = [];
   private readonly modeButtons: HTMLButtonElement[] = [];
+  private readonly ultButtons: HTMLButtonElement[] = [];
+  private readonly ultFire: HTMLButtonElement;
+  private readonly ultFill: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly ready: HTMLElement;
   private readonly card: HTMLElement;
@@ -41,9 +46,6 @@ export class Hud {
   private readonly toast: HTMLElement;
   private readonly toastTitle: HTMLElement;
   private readonly toastDetail: HTMLElement;
-  private readonly upgrade: HTMLElement;
-  private readonly upgradeRow: HTMLElement;
-  private readonly upgradeCards: HTMLButtonElement[] = [];
   private shownHp = -1;
   private toastUntil = 0;
   private phaseTag: HTMLElement;
@@ -76,6 +78,19 @@ export class Hud {
     this.muteButton = button('SOUND', 'Mute (M)', actions.mute, tools);
     button('RETRY', 'Restart level (R)', actions.restart, tools);
 
+    const combat = make('div', 'combat', this.root);
+    const ults = make('div', 'ults', combat);
+    ULTIMATES.forEach((u) => {
+      const b = button(u.tag, `${u.label} — ${u.blurb}`, () => actions.ult(u.id), ults, 'ult-pick');
+      b.dataset.ult = u.id;
+      b.style.setProperty('--ult', u.color);
+      this.ultButtons.push(b);
+    });
+    this.ultFire = button('', 'Fire ultimate (U) when charged', () => actions.fireUlt(), combat, 'ult-fire');
+    make('span', 'ult-label', this.ultFire, 'ULT');
+    const meter = make('div', 'ult-meter', this.ultFire);
+    this.ultFill = make('div', 'ult-fill', meter);
+
     const modes = make('div', 'modes', this.root);
     MODES.forEach((m) => {
       const b = button(m.label, `${m.label} (${m.hotkey}) — ${m.blurb}`, () => actions.mode(m.id), modes, 'mode');
@@ -85,22 +100,11 @@ export class Hud {
     });
 
     this.hint = make('div', 'hint', this.root);
-    this.hint.innerHTML = '<b>Hold to fire</b><span>Drag to aim · Q W E T switch troops</span>';
+    this.hint.innerHTML = '<b>Hold to fire</b><span>Drag to aim · Q W E T troops · U ultimate</span>';
     this.ready = make('div', 'ready', this.root, 'Release to launch the champion!');
     this.toast = make('div', 'toast', this.root);
     this.toastTitle = make('b', '', this.toast);
     this.toastDetail = make('span', '', this.toast);
-
-    this.upgrade = make('div', 'upgrade', this.root);
-    make('div', 'upgrade-title', this.upgrade, 'Pick a power-up!');
-    make('div', 'upgrade-sub', this.upgrade, 'Tap a card · or press 1 2 3');
-    this.upgradeRow = make('div', 'upgrade-row', this.upgrade);
-    for (let i = 0; i < 3; i++) {
-      const card = make('button', 'upgrade-card', this.upgradeRow);
-      card.type = 'button';
-      card.addEventListener('click', () => actions.pickUpgrade(i));
-      this.upgradeCards.push(card);
-    }
 
     this.card = make('div', 'card', this.root);
     this.title = make('h1', '', this.card);
@@ -141,6 +145,18 @@ export class Hud {
     this.modeButtons.forEach((b) => b.classList.toggle('on', b.dataset.mode === id));
   }
 
+  setUlt(id: UltId) {
+    this.ultButtons.forEach((b) => b.classList.toggle('on', b.dataset.ult === id));
+  }
+
+  setUltMeter(fill: number, ready: boolean, active: boolean) {
+    this.ultFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fill))})`;
+    this.ultFire.classList.toggle('ready', ready);
+    this.ultFire.classList.toggle('active', active);
+    const label = this.ultFire.querySelector('.ult-label');
+    if (label) label.textContent = active ? 'GO!' : ready ? 'FIRE' : 'ULT';
+  }
+
   showHint(on: boolean) {
     this.hint.classList.toggle('show', on);
   }
@@ -148,7 +164,6 @@ export class Hud {
     if (on) this.ready.textContent = auto ? 'Tap to launch the champion!' : 'Release to launch the champion!';
     this.ready.classList.toggle('show', on);
   }
-  /** Brief pickup banner so new toys read clearly on desktop and touch. */
   showToast(title: string, detail: string, seconds = 2.4) {
     this.toastTitle.textContent = title;
     this.toastDetail.textContent = detail;
@@ -169,18 +184,6 @@ export class Hud {
   }
   setClean(on: boolean) {
     this.root.classList.toggle('clean', on);
-  }
-
-  showUpgrades(cards: UpgradeDef[]) {
-    this.upgrade.classList.add('show');
-    cards.forEach((u, i) => {
-      const card = this.upgradeCards[i];
-      card.style.setProperty('--stud', u.color);
-      card.innerHTML = `<small>${i + 1}</small><b>${u.name}</b><span>${u.detail}</span>`;
-    });
-  }
-  hideUpgrades() {
-    this.upgrade.classList.remove('show');
   }
 
   showCard(kind: 'win' | 'lose', title: string, detail: string, action: string) {

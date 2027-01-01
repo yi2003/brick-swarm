@@ -28,14 +28,19 @@ export interface ModeDef {
   pierce: number;
 }
 
+/**
+ * Base shots/sec are deliberately slow so swarm size comes from gates, not spam.
+ * Before (PR #3): Rapid 7 / Spread 4.2×5 / Shield 2.4 / Bomber 2.8
+ * After:          Rapid 3.0 / Spread 1.8×3 / Shield 1.35 / Bomber 1.5
+ */
 export const MODES: ModeDef[] = [
   {
     id: 'standard',
     label: 'Rapid',
-    blurb: 'Balanced swarm — fast fire, light bricks',
+    blurb: 'Steady stream — aim the gates to grow',
     hotkey: 'Q',
     color: '#1fa9ee',
-    rate: 7,
+    rate: 3.0,
     count: 1,
     spread: 0,
     hp: 1,
@@ -47,15 +52,15 @@ export const MODES: ModeDef[] = [
   {
     id: 'spread',
     label: 'Spread',
-    blurb: 'Wide shotgun fan — great for dual gates',
+    blurb: 'Wide fan — cover dual gates, slower cadence',
     hotkey: 'W',
     color: '#3cb962',
-    rate: 4.2,
-    count: 5,
-    spread: 1.55,
+    rate: 1.8,
+    count: 3,
+    spread: 1.45,
     hp: 1,
     troop: 0,
-    fan: 2.4,
+    fan: 2.2,
     blast: 0,
     pierce: 0,
   },
@@ -65,7 +70,7 @@ export const MODES: ModeDef[] = [
     blurb: 'Heavy tanks — soak boss slams & brutes',
     hotkey: 'E',
     color: '#f0c420',
-    rate: 2.4,
+    rate: 1.35,
     count: 1,
     spread: 0,
     hp: 5,
@@ -80,16 +85,24 @@ export const MODES: ModeDef[] = [
     blurb: 'Piercing blast bricks — crack clusters & shields',
     hotkey: 'T',
     color: '#e8453c',
-    rate: 2.8,
+    rate: 1.5,
     count: 1,
     spread: 0,
     hp: 2,
     troop: 2,
     fan: 0,
-    blast: 1.9,
-    pierce: 2,
+    blast: 1.7,
+    pierce: 1,
   },
 ];
+
+/** Hard ceiling on trigger rate after drum / cards / boost strips (per mode). */
+export const FIRE_RATE_CAP: Record<ModeId, number> = {
+  standard: 5.2,
+  spread: 3.0,
+  shield: 2.2,
+  bomber: 2.5,
+};
 
 export const MODE_BY_ID = Object.fromEntries(MODES.map((m) => [m.id, m])) as Record<ModeId, ModeDef>;
 

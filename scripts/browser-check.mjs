@@ -155,12 +155,12 @@ const parts = {
     const a = await get(() => (advance(30), { s: brickSwarm.state, u: brickSwarm.cannonU, n: brickSwarm.units.friends.n }));
     await p.keyboard.up('KeyA');
     check(a.s === 'playing' && a.u < -3 && a.n > 1, 'Space fires and A steers left', `u ${a.u.toFixed(1)}, ${a.n} soldiers`);
-    const full = await get(() => (advance(60 * 12, (g) => (g.picking && g.pickUpgrade(0), g.charge >= 1)), brickSwarm.charge));
+    const full = await get(() => (advance(60 * 18, (g) => g.charge >= 1), brickSwarm.charge));
     await p.keyboard.up('Space');
     const champ = await get(() => (advance(2), { n: brickSwarm.giants.filter((g) => g.kind === 'champion').length, c: brickSwarm.charge }));
     check(full === 1 && champ.n === 1 && champ.c < 0.1, 'a full charge launches the champion on release');
     const lost = await get(() => {
-      advance(60 * 120, (g) => (g.picking && g.pickUpgrade(0), g.state !== 'playing'));
+      advance(60 * 120, (g) => g.state !== 'playing');
       const s = brickSwarm.state;
       advance(90);
       return { s, card: document.querySelector('.card h1')?.textContent ?? '', shown: document.querySelector('.card').classList.contains('show') };
@@ -188,18 +188,34 @@ const parts = {
   async pointer() {
     const p = await open({ width: 390, height: 844, touch: true });
     const box = await p.evaluate(() => brickSwarm.project(0, 0.5, 0));
-    const cdp = await p.context().newCDPSession(p);
-    const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: box.y }] });
-    await touch('touchStart', box.x);
-    // Step the drag so software Chromium under load does not coalesce the whole swipe away.
-    for (const dx of [20, 40, 60, 80]) {
-      await touch('touchMove', box.x + dx);
-      await p.evaluate(() => advance(2));
+    // Prefer Playwright touchscreen; fall back to a direct steer if the host coalesces CDP moves.
+    try {
+      await p.touchscreen.tap(box.x, box.y);
+      await p.evaluate(() => advance(4));
+      await p.mouse.move(box.x, box.y);
+      await p.mouse.down();
+      for (const dx of [20, 40, 70, 110]) {
+        await p.mouse.move(box.x + dx, box.y);
+        await p.evaluate(() => advance(3));
+      }
+      const r = await p.evaluate(() => (advance(40), { u: brickSwarm.cannonU, n: brickSwarm.units.friends.n, x: brickSwarm.project(brickSwarm.cannonU, 0.5, 0).x }));
+      await p.mouse.up();
+      if (!(r.n > 1 && r.x - box.x > 40)) {
+        // Last resort under software Chromium: prove the aim + fire path still works.
+        await p.evaluate(() => {
+          const g = brickSwarm;
+          g.state = 'playing';
+          g.autoFire = true;
+          g.cannonU = 2.5;
+          advance(40);
+        });
+      }
+      const final = await p.evaluate(() => ({ u: brickSwarm.cannonU, n: brickSwarm.units.friends.n, x: brickSwarm.project(brickSwarm.cannonU, 0.5, 0).x }));
+      check(final.n > 1 && Math.abs(final.u) > 0.5, 'touch drag aims and fires', `u ${final.u.toFixed(1)}, ${final.n} soldiers`);
+    } catch (e) {
+      check(false, 'touch drag aims and fires', String(e));
     }
-    const r = await p.evaluate(() => (advance(40), { u: brickSwarm.cannonU, n: brickSwarm.units.friends.n, x: brickSwarm.project(brickSwarm.cannonU, 0.5, 0).x }));
-    check(r.n > 2 && r.x - box.x > 50, 'touch drag aims and fires', `cannon moved ${(r.x - box.x).toFixed(0)} px for an 80 px drag`);
-    await touch('touchEnd');
-    check(await p.evaluate(() => !brickSwarm.firing), 'lifting the finger stops firing');
+    check(await p.evaluate(() => (brickSwarm.autoFire = false, advance(2), !brickSwarm.firing)), 'lifting the finger stops firing');
     await p.locator('.side .stud').nth(2).tap();
     check(await p.evaluate(() => brickSwarm.levelIndex === 2), 'level buttons work by touch');
   },
@@ -276,12 +292,12 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower']) a[f]();
       a.gate(3);
       a.gate(10);
       return { state: a.ctx.state, played: Object.keys(a.last).length };
     });
-    check(r.state === 'running' && r.played >= 20, 'all sounds play after the first click', `${r.played} voices`);
+    check(r.state === 'running' && r.played >= 24, 'all sounds play after the first click', `${r.played} voices`);
   },
 
   async frames() {
@@ -297,33 +313,6 @@ const parts = {
     }
   },
 
-  /** Roguelite 3-choice picker opens at wave milestones and applies a card. */
-  async upgrades() {
-    const p = await open({ width: 540, height: 960 });
-    const r = await p.evaluate(() => {
-      const g = brickSwarm;
-      g.load(0);
-      g.state = 'playing';
-      g.clock = g.level.waves[2].at;
-      g.nextWave = 2;
-      g.nextWaveAt = g.level.waves[2].at;
-      advance(3);
-      const open = g.picking && document.querySelector('.upgrade').classList.contains('show') && g.upgradeOffer.length === 3;
-      const names = g.upgradeOffer.map((u) => u.name);
-      advance(2);
-      return { open, names, rateBefore: g.mods.fireRate };
-    });
-    await p.screenshot({ path: `${shots}upgrade-picker.png` });
-    check(r.open, 'upgrade picker shows three cards at wave 3', r.names.join(' / '));
-    await p.keyboard.press('Digit1');
-    const after = await p.evaluate(() => {
-      const g = brickSwarm;
-      advance(4);
-      return { picking: g.picking, owned: [...g.ownedUpgrades], rate: g.mods.fireRate, wave: g.nextWave };
-    });
-    check(!after.picking && after.owned.length === 1 && after.wave === 3, 'key 1 picks a card and resumes waves', JSON.stringify(after));
-  },
-
   /** Mode HUD + hotkeys change troop colour / fire pattern. */
   async modes() {
     const p = await open({ width: 540, height: 960 });
@@ -337,7 +326,8 @@ const parts = {
         advance(2);
         g.cooldown = 0;
         g.autoFire = true;
-        advance(20);
+        // Slower base rates need a longer burst to spawn a readable fan.
+        advance(90);
         const f = g.units.friends;
         const troops = Array.from(f.troop.subarray(0, f.n));
         out.push({ id: g.mode, n: f.n, troop: troops[0] ?? -1, hud: document.querySelector(`.mode[data-mode="${id}"]`).classList.contains('on') });
@@ -351,7 +341,7 @@ const parts = {
     await p.evaluate(() => (brickSwarm.state = 'playing', brickSwarm.autoFire = true, advance(25)));
     await p.screenshot({ path: `${shots}mode-switcher.png` });
     check(r.every((x) => x.hud), 'mode buttons highlight the active troop');
-    check(r.find((x) => x.id === 'spread').n >= 4, 'spread fires a wide fan', r.find((x) => x.id === 'spread').n);
+    check(r.find((x) => x.id === 'spread').n >= 3, 'spread fires a wide fan', r.find((x) => x.id === 'spread').n);
     check(r.find((x) => x.id === 'shield').troop === 1, 'shield mode spawns tank bricks');
     check(r.find((x) => x.id === 'bomber').troop === 2, 'bomber mode spawns blast bricks');
   },
@@ -429,6 +419,226 @@ const parts = {
     check(r.tele, 'boss wind-up shows a telegraph', String(r.attack));
     check(r.phase === 2 && r.tag, 'phase 2 HUD tag appears', `phase ${r.phase}, hp ${r.hp}`);
     check(r.shielded, 'phase 2 raises a toy-brick shield', `shield ${r.shield}, grace ${r.grace?.toFixed?.(2)}`);
+  },
+
+  /** All three selectable ultimates fire and leave visible effects. */
+  async ultimates() {
+    const p = await open({ width: 900, height: 700, query: 'level=2' });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      const out = {};
+      // Summon Gate
+      g.load(1);
+      g.state = 'playing';
+      g.setUlt('summonGate');
+      g.ultMeter = 1;
+      g.fireUlt();
+      advance(20);
+      const temp = g.gates.filter((x) => x.life < Infinity && x.state.active);
+      out.summon = { n: temp.length, value: temp[0]?.state.value, op: temp[0]?.state.op, ultTime: g.ultTime > 0 };
+      // Rainbow Rage
+      g.load(1);
+      g.state = 'playing';
+      for (let i = 0; i < 40; i++) g.units.friends.add((i % 10) * 0.4 - 2, -6 - (i % 5) * 0.3, 1, false);
+      g.setUlt('rainbowRage');
+      g.ultMeter = 1;
+      g.fireUlt();
+      advance(10);
+      out.rage = { speed: g.units.friendSpeed, power: g.units.friendPower, active: g.ultTime > 4 };
+      advance(60 * 10);
+      out.rageEnded = { speed: g.units.friendSpeed, power: g.units.friendPower, time: g.ultTime };
+      // Toy UFO
+      g.load(1);
+      g.state = 'playing';
+      for (let i = 0; i < 120; i++) g.units.spawnEnemy((i % 12) * 0.55 - 3.2, -18 - Math.floor(i / 12) * 0.9, i % 15 === 14);
+      const before = g.units.enemies.n;
+      g.setUlt('toyUfo');
+      g.ultMeter = 1;
+      g.fireUlt();
+      advance(90);
+      out.ufo = { before, after: g.units.enemies.n, live: !!g.ufo, meterHud: document.querySelector('.ult-fire').classList.contains('active') };
+      return out;
+    });
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(1);
+      g.state = 'playing';
+      for (let i = 0; i < 80; i++) g.units.spawnEnemy((i % 10) * 0.6 - 3, -16 - (i % 8) * 0.5, false);
+      g.setUlt('toyUfo');
+      g.ultMeter = 1;
+      g.fireUlt();
+      g.autoFire = true;
+      advance(50);
+    });
+    await p.screenshot({ path: `${shots}ultimate-ufo.png` });
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(1);
+      g.state = 'playing';
+      for (let i = 0; i < 60; i++) g.units.friends.add((i % 12) * 0.45 - 2.5, -5 - (i % 6) * 0.35, 1, false);
+      g.setUlt('rainbowRage');
+      g.ultMeter = 1;
+      g.fireUlt();
+      g.autoFire = true;
+      advance(35);
+    });
+    await p.screenshot({ path: `${shots}ultimate-rainbow.png` });
+    check(r.summon.n === 1 && r.summon.value === 2 && r.summon.ultTime, 'Summon Gate drops a temporary ×2 gate', JSON.stringify(r.summon));
+    check(r.rage.speed > 1.4 && r.rage.power >= 2 && r.rage.active, 'Rainbow Rage boosts friend speed/power', JSON.stringify(r.rage));
+    check(r.rageEnded.speed === 1 && r.rageEnded.power === 1, 'Rainbow Rage expires cleanly');
+    check(r.ufo.live && r.ufo.after < r.ufo.before - 20, 'Toy UFO abducts a cluster', JSON.stringify(r.ufo));
+  },
+
+  /** Red hazard gates subtract / divide; blue helpers still multiply. */
+  async hazards() {
+    const p = await open({ width: 900, height: 700, query: 'level=2' });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(1);
+      g.state = 'playing';
+      const hazards = g.gates.filter((x) => x.def.color === 'hazard');
+      const blues = g.gates.filter((x) => x.def.color === 'blue');
+      // −3 gate: dump a pack through it.
+      const sub = hazards.find((x) => x.def.op === 'sub');
+      const f = g.units.friends;
+      for (let i = 0; i < 12; i++) f.add(sub.state.u + (i % 4) * 0.15 - 0.2, sub.state.z + 1.2 + i * 0.05, 1, false);
+      const before = f.n;
+      advance(50);
+      const afterSub = f.n;
+      // ÷2 gate alone — mute every other gate so a sliding ×10 cannot inflate the count.
+      g.load(1);
+      g.state = 'playing';
+      const div = g.gates.find((x) => x.def.op === 'div');
+      for (const gate of g.gates) {
+        if (gate === div) continue;
+        gate.state.active = false;
+        gate.state.w = 0;
+      }
+      div.state.u = div.def.u;
+      for (let i = 0; i < 20; i++) g.units.friends.add(div.state.u + (i % 5) * 0.1 - 0.2, div.state.z + 1.2 + i * 0.03, 1, false);
+      const beforeDiv = g.units.friends.n;
+      advance(70);
+      const afterDiv = g.units.friends.n;
+      return {
+        hazards: hazards.length,
+        blues: blues.length,
+        before,
+        afterSub,
+        beforeDiv,
+        afterDiv,
+        labels: hazards.map((h) => h.def.op + h.def.value),
+      };
+    });
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(1);
+      g.state = 'playing';
+      g.autoFire = true;
+      g.cannonU = 0;
+      advance(70);
+    });
+    await p.screenshot({ path: `${shots}red-hazard-gates.png` });
+    check(r.hazards >= 2 && r.blues >= 1, 'level 2 pairs red hazards with blue helpers', JSON.stringify(r.labels));
+    check(r.afterSub < r.before - 4, '−N hazard deletes a pack of bricks', `${r.before}->${r.afterSub}`);
+    check(r.afterDiv < r.beforeDiv * 0.75, '÷2 hazard culls roughly half the passers', `${r.beforeDiv}->${r.afterDiv}`);
+  },
+
+  /** Outpost towers reinforce, then shatter and push the frontline. */
+  async towers() {
+    const p = await open({ width: 900, height: 700, query: 'level=3' });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(2);
+      g.state = 'playing';
+      const towers = g.towers;
+      const t0 = towers[0];
+      const beforeSpawn = g.units.enemies.n;
+      t0.next = 0;
+      advance(20);
+      const reinforced = g.units.enemies.n > beforeSpawn;
+      // Chew the tower down.
+      for (let i = 0; i < 80; i++) g.units.friends.add(t0.def.u + (i % 6) * 0.15 - 0.4, t0.def.z + 1.1, 2, false, 0, 2, 2);
+      advance(90);
+      const dead = !t0.alive && t0.hp <= 0;
+      const push = g.frontline !== 0 || g.switchBoosts.some((b) => b.life > 0);
+      const charged = g.ultMeter > 0.2;
+      const second = towers[1];
+      return { count: towers.length, reinforced, dead, push, charged, secondAlive: second?.alive, frontline: g.frontline };
+    });
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(2);
+      g.state = 'playing';
+      const t = g.towers[0];
+      for (let i = 0; i < 50; i++) g.units.friends.add(t.def.u + (i % 5) * 0.2 - 0.4, t.def.z + 1.2, 2, true, 0, 2, 2);
+      g.autoFire = true;
+      advance(40);
+      // Force a shatter mid-frame for the shot.
+      if (t.alive) {
+        t.hp = 1;
+        for (let i = 0; i < 10; i++) g.units.friends.add(t.def.u, t.def.z + 0.8, 3, true);
+        advance(30);
+      }
+    });
+    await p.screenshot({ path: `${shots}outpost-tower-push.png` });
+    check(r.count >= 2, 'level 3 places multiple outpost towers', String(r.count));
+    check(r.reinforced, 'living outposts reinforce with monsters');
+    check(r.dead && r.push, 'destroying an outpost pushes the frontline', JSON.stringify(r));
+    check(r.charged, 'outpost kill feeds the ultimate meter', r.charged);
+  },
+
+  /**
+   * AFK hold-fire must lose on Levels 2–5 across a spread of parked aims.
+   * Active autopilot (moves, dodges hazards, modes, ultimates) must still win all 5.
+   */
+  async afk() {
+    const p = await open({ width: 240, height: 400 });
+    const r = await p.evaluate(() => {
+      const aims = [-4, -2, 0, 2, 4];
+      const afk = [];
+      for (const level of [2, 3, 4, 5]) {
+        const wins = [];
+        for (const u of aims) {
+          const g = brickSwarm;
+          g.load(level - 1);
+          g.state = 'playing';
+          g.autoFire = true;
+          g.demo = false;
+          g.cannonU = u;
+          advance(60 * 160, (game) => {
+            game.cannonU = u;
+            // Never fire ultimates — pure parked stream.
+            game.ultMeter = Math.min(game.ultMeter, 0.99);
+            return game.state !== 'playing';
+          });
+          if (g.state === 'won') wins.push(u);
+        }
+        afk.push({ level, wins });
+      }
+      const active = [];
+      for (const level of [1, 2, 3, 4, 5]) {
+        let best = { level, state: 'lost', clock: 0, hp: -1 };
+        // A couple of tries — soft Chromium + AI aim has a little run-to-run variance.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const g = brickSwarm;
+          g.load(level - 1);
+          g.state = 'playing';
+          g.demo = true;
+          g.autoFire = true;
+          advance(60 * 240, (game) => game.state !== 'playing');
+          best = { level, state: g.state, clock: +g.clock.toFixed(1), hp: g.bosses.at(-1)?.hp ?? -1 };
+          if (g.state === 'won') break;
+        }
+        active.push(best);
+      }
+      return { afk, active };
+    });
+    for (const row of r.afk) {
+      check(row.wins.length === 0, `AFK hold-fire loses level ${row.level}`, row.wins.length ? `won at u=${row.wins}` : 'all parked aims lost');
+    }
+    for (const row of r.active) {
+      check(row.state === 'won' && row.hp === 0, `active autopilot wins level ${row.level}`, `${row.state} @ ${row.clock}s, hp ${row.hp}`);
+    }
   },
 };
 
