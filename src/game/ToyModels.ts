@@ -570,6 +570,33 @@ function rewardModel(kind: Reward): Object3D {
     m.scale.setScalar(0.68);
     m.position.y = -0.6;
     g.add(m);
+  } else if (kind === 'mend') {
+    // White/red patch bricks — a clear "repair the barricade" toy.
+    part(g, 0, 0, 0, (k) => {
+      k.brick(1.4, 0.35, 0.9, '#ffffff', 0, -0.35, 0, { pitch: 0.4 });
+      k.brick(0.7, 0.35, 0.7, '#f23a36', -0.35, 0.05, 0, { pitch: 0.4 });
+      k.brick(0.7, 0.35, 0.7, '#ffffff', 0.35, 0.05, 0, { pitch: 0.4 });
+      k.brick(0.55, 0.2, 0.2, '#f23a36', 0, 0.45, 0.1, { pitch: 0 });
+      k.brick(0.2, 0.55, 0.2, '#f23a36', 0, 0.45, 0.1, { pitch: 0 });
+    });
+  } else if (kind === 'drum') {
+    // Wind-up toy drum with a crank key.
+    part(g, 0, 0, 0, (k) => {
+      k.cylinder(0.7, 0.7, 0.85, '#e8453c', { y: 0.1 }, 20);
+      k.cylinder(0.72, 0.72, 0.12, '#ffcf2e', { y: 0.55 }, 20);
+      k.cylinder(0.72, 0.72, 0.12, '#ffcf2e', { y: -0.35 }, 20);
+      k.brick(0.18, 0.7, 0.18, '#2f7df6', 0.78, 0.1, 0, { pitch: 0 });
+      k.brick(0.55, 0.12, 0.35, '#2f7df6', 1.05, 0.35, 0, { pitch: 0.3 });
+      for (const a of [-0.45, 0, 0.45]) k.brick(0.12, 0.55, 0.08, '#ffffff', a, 0.1, 0.62, { pitch: 0 });
+    }, metal);
+  } else if (kind === 'spring') {
+    // Coil spring launching a golden super stud.
+    part(g, 0, 0, 0, (k) => {
+      k.brick(1.1, 0.28, 1.1, '#3cb962', 0, -0.55, 0, { pitch: 0.35 });
+      for (let i = 0; i < 4; i++) k.cylinder(0.42 - i * 0.02, 0.42 - i * 0.02, 0.14, i % 2 ? '#ffcf2e' : '#ffffff', { y: -0.2 + i * 0.22 }, 16);
+      k.cylinder(0.32, 0.32, 0.55, GOLD, { y: 0.85 }, 16);
+      k.cylinder(0.38, 0.38, 0.14, '#ffe08a', { y: 1.15 }, 16);
+    }, metal);
   } else {
     const n = kind === 'twin' ? 2 : 3;
     part(g, 0, 0, 0, (k) => {

@@ -11,14 +11,17 @@ import type { BossDef, CrateDef, GateDef, LevelDef, Reward, WaveDef } from './Le
 import { LevelScene } from './LevelScene';
 import { buildBomb, buildBoss, buildGiant, buildJet, CannonModel, CrateModel, crowdMaterial, GateModel, HpBar, matte, metal, monsterGeometry, plastic, soldierGeometry, time } from './ToyModels';
 import type { BossModel, GiantModel } from './ToyModels';
-import { UnitSystem } from './UnitSystem';
+import { FRIENDLY_CAP, UnitSystem } from './UnitSystem';
 import type { Block, GateState, Target } from './UnitSystem';
 import { VFX } from './VFX';
 
 const FIRE_RATE = 7;
 const CHARGE_TIME = 10;
 const BARREL_TIME = 14;
+const DRUM_TIME = 12;
+const DRUM_FIRE = 2.25;
 const LIVES = 5;
+const SPRING_SUPERS = 14;
 const KEY_SPEED = 15;
 const SOLDIER_BITS = ['#22b4f2', '#0b62b8', '#c9f1ff'];
 const MONSTER_BITS = ['#5b2a9a', '#ff7a14', '#8a4fd0'];
@@ -120,6 +123,7 @@ export class Game {
   private nextWave = 0;
   private nextWaveAt = 0;
   private barrelTime = 0;
+  private drumTime = 0;
   private shot = 0;
   private cooldown = 0;
   private lean = 0;
@@ -254,7 +258,7 @@ export class Game {
     this.nextWave = 0;
     this.nextWaveAt = level.waves[0].at;
     this.lives = LIVES;
-    this.charge = this.clock = this.peak = this.shot = this.cooldown = this.barrelTime = this.ending = this.hold = this.slow = 0;
+    this.charge = this.clock = this.peak = this.shot = this.cooldown = this.barrelTime = this.drumTime = this.ending = this.hold = this.slow = 0;
     this.barrels = 1;
     this.cannon.setBarrels(1);
     this.cannonU = 0;
@@ -529,12 +533,14 @@ export class Game {
       this.barrels = 1;
       this.cannon.setBarrels(1);
     }
+    if (this.drumTime > 0) this.drumTime = Math.max(0, this.drumTime - dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (!this.firing) return;
+    const drum = this.drumTime > 0;
     const wasFull = this.charge >= 1;
-    this.charge = Math.min(1, this.charge + (dt / CHARGE_TIME) * (1 + 0.25 * (this.barrels - 1)));
+    this.charge = Math.min(1, this.charge + (dt / CHARGE_TIME) * (1 + 0.25 * (this.barrels - 1)) * (drum ? 1.35 : 1));
     if (this.charge >= 1 && !wasFull) this.audio.charged();
-    let rate = FIRE_RATE * this.barrels;
+    let rate = FIRE_RATE * this.barrels * (drum ? DRUM_FIRE : 1);
     for (const b of this.level.boosts) if (b.rapid && this.cannonU > b.u0 && this.cannonU < b.u1) rate *= b.rapid;
     while (this.cooldown <= 0) {
       this.cooldown += 1 / rate;
@@ -665,13 +671,14 @@ export class Game {
     this.grant(reward, u, z);
   }
 
-  private grant(reward: Reward, u: number, z: number) {
+  grant(reward: Reward, u: number, z: number) {
     if (reward === 'twin' || reward === 'triple') {
       this.barrels = Math.max(this.barrels, reward === 'twin' ? 2 : 3);
       this.barrelTime = BARREL_TIME;
       this.cannon.setBarrels(this.barrels);
       this.burst(this.cannonU, -0.5, 1.6, 20, GOLD_BITS, 6, 0.2);
       this.ringAt(this.cannonU, 0, 3, '#ffd968');
+      this.hud.showToast(reward === 'twin' ? 'Twin Barrels!' : 'Triple Barrels!', 'Cannon fires extra lanes');
     } else if (reward === 'jet') {
       if (this.jet) this.drop(this.jet.model);
       const model = buildJet();
@@ -679,7 +686,50 @@ export class Game {
       this.root.add(model);
       this.jet = { model, z: 9, next: -9 };
       this.audio.jet();
+      this.hud.showToast('Brick Biplane!', 'Bombs rain down the lane');
+    } else if (reward === 'mend') {
+      this.grantMend();
+    } else if (reward === 'drum') {
+      this.drumTime = DRUM_TIME;
+      this.audio.drum();
+      this.burst(this.cannonU, -0.5, 1.8, 24, ['#e8453c', '#ffcf2e', '#2f7df6', '#ffffff'], 7, 0.24);
+      this.ringAt(this.cannonU, 0, 3.4, '#e8453c');
+      this.hud.showToast('Wind-up Drum!', 'Turbo fire for a few seconds');
+    } else if (reward === 'spring') {
+      this.grantSpring(u, z);
     } else this.addGiant('golem', u, z - 1.5, 16);
+    if (reward === 'golem') this.hud.showToast('Brick Golem!', 'A giant marches for you');
+  }
+
+  private grantMend() {
+    let restored = 0;
+    for (const brick of this.barricade) {
+      if (brick.visible || restored >= 2) continue;
+      brick.visible = true;
+      this.lives++;
+      restored++;
+      this.vfx.burst(brick.position.x, brick.position.y + 0.4, brick.position.z, 16, ['#ffffff', '#f23a36', '#ffd968'], 6, 0.28, brick.position.y);
+      this.vfx.ring(brick.position.x, brick.position.y + 0.2, brick.position.z, 2.4, 0.35, '#ffffff');
+    }
+    this.hud.showToast(restored ? 'Patch Kit!' : 'Barricade Intact!', restored ? `Repaired ${restored} brick${restored > 1 ? 's' : ''}` : 'No damage to fix');
+  }
+
+  private grantSpring(u: number, z: number) {
+    const f = this.units.friends;
+    let made = 0;
+    for (let i = 0; i < SPRING_SUPERS; i++) {
+      if (f.n >= FRIENDLY_CAP - 1) break;
+      const a = (i / SPRING_SUPERS) * Math.PI * 2;
+      const j = f.add(u + Math.cos(a) * 0.95, z - 0.6 - (i % 5) * 0.32, 3, true);
+      f.vy[j] = 4.2 + Math.random() * 3.2;
+      f.vu[j] = Math.cos(a) * 2.4;
+      made++;
+    }
+    this.burst(u, z, 1.4, 36, GOLD_BITS, 9, 0.36, 1.2);
+    this.ringAt(u, z, 4.2, '#3cb962');
+    this.vfx.shake = Math.max(this.vfx.shake, 0.28);
+    this.audio.blast();
+    this.hud.showToast('Spring Swarm!', `${made} golden supers bounce out`);
   }
 
   private onBridge(damage: number, u: number, z: number) {
@@ -972,8 +1022,13 @@ export class Game {
       b.model.rotation.x += dt * 7;
     }
     this.cannon.group.position.set(lane.x(this.cannonU, CANNON_Z), lane.y(CANNON_Z), CANNON_Z);
-    this.cannon.update(dt, this.firing, this.charge, this.lean, this.state !== 'lost');
+    this.cannon.update(dt, this.firing || this.drumTime > 0, this.charge, this.lean, this.state !== 'lost');
     this.hud.showReady(this.charge >= 1 && this.state === 'playing' && !this.demo, this.autoFire);
+    this.hud.tickToast();
+    if (this.drumTime > 0 && this.spark >= 2) {
+      this.spark -= 2;
+      this.burst(this.cannonU, CANNON_Z - 0.4, 0.7, 2, ['#e8453c', '#ffcf2e', '#2f7df6'], 4, 0.16, 0.7);
+    }
     this.stage.update(dt, t);
     this.units.write(t);
 

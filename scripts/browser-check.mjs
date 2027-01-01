@@ -82,7 +82,8 @@ const parts = {
       const g = brickSwarm;
       const f = g.units.friends;
       const out = [];
-      for (const [level, crate] of [[0, 0], [0, 1], [1, 1], [2, 0]]) {
+      // Level 1 twin + jet, Level 2 golem, Level 3 jet (boost lane).
+      for (const [level, crate] of [[0, 0], [0, 1], [1, 1], [2, 4]]) {
         g.load(level);
         g.state = 'playing';
         const c = g.crates[crate];
@@ -95,15 +96,35 @@ const parts = {
         const got = { twin: g.barrels === 2, triple: g.barrels === 3, jet: !!g.jet, golem: g.giants.some((x) => x.kind === 'golem') }[c.def.reward];
         out.push({ reward: c.def.reward, hp, left, broken: c.hp === 0 && !c.block.active, got });
       }
+      // Triple barrels + Level 3 toys: patch kit, wind-up drum, spring swarm.
+      g.load(2);
+      g.state = 'playing';
+      g.grant('triple', 0, -8);
+      const triple = g.barrels === 3;
+      g.lives = 3;
+      g.barricade[3].visible = false;
+      g.barricade[4].visible = false;
+      const beforeFriends = f.n;
+      g.grant('mend', 0, -10);
+      const mend = { lives: g.lives, visible: g.barricade.filter((b) => b.visible).length };
+      g.grant('drum', 0, -10);
+      const drum = g.drumTime > 10;
+      g.grant('spring', 0, -12);
+      advance(2);
+      const spring = { grew: f.n - beforeFriends, supers: Array.from(f.big.subarray(0, f.n)).filter(Boolean).length };
       // The jet has to clear a crowd.
       g.load(0);
       g.state = 'playing';
       for (let i = 0; i < 300; i++) g.units.spawnEnemy((i % 20) * 0.6 - 6, -14 - Math.floor(i / 20) * 1.2, false);
       g.grant('jet', 0, 0);
       advance(150);
-      return { out, left: g.units.enemies.n };
+      return { out, left: g.units.enemies.n, triple, mend, drum, spring };
     });
     for (const c of r.out) check(c.left === 1 && c.broken && c.got, `crate ${c.hp} counts down and grants ${c.reward}`);
+    check(r.triple, 'triple barrels grant still works');
+    check(r.mend.lives === 5 && r.mend.visible === 5, 'patch kit restores barricade bricks', `${r.mend.lives} lives, ${r.mend.visible} bricks`);
+    check(r.drum, 'wind-up drum starts turbo fire');
+    check(r.spring.grew >= 10 && r.spring.supers >= 10, 'spring swarm dumps golden supers', `+${r.spring.grew} bodies, ${r.spring.supers} supers`);
     check(r.left < 130, 'the airstrike clears a swath', `300 monsters -> ${r.left}`);
   },
 
@@ -236,7 +257,7 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'charged', 'champion', 'roar', 'breach', 'win', 'lose']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'charged', 'champion', 'roar', 'breach', 'win', 'lose']) a[f]();
       a.gate(3);
       a.gate(10);
       return { state: a.ctx.state, played: Object.keys(a.last).length };
