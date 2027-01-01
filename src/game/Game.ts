@@ -32,6 +32,9 @@ const DRUM_TIME = 7;
 /** Modest drum boost — stacked with cards/strips, still capped by FIRE_RATE_CAP. */
 const DRUM_FIRE = 1.3;
 const LIVES = 5;
+/** A boss's first roars bring only part of its minions: a full drop at 12 s lands before any swarm exists. */
+const MINION_START = 0.35;
+const MINION_FULL_AT = 40;
 /** Golden supers from a spring crate; kept modest so dual gates still matter. */
 const SPRING_SUPERS = 9;
 /** Beacon freezes the enemy march for this many seconds. */
@@ -1393,7 +1396,8 @@ export class Game {
     });
     // Boulder also chips a barricade brick when aimed near the cannon line.
     if (attack === 'boulder' && Math.abs(aim - this.cannonU) < 2.4 && this.state === 'playing' && Math.random() < 0.45) this.onBreach(aim, 1);
-    const minions = Math.round(b.def.minions * (b.phase === 2 ? 1.25 : 1));
+    const grown = MathUtils.clamp(this.clock / MINION_FULL_AT, MINION_START, 1);
+    const minions = Math.round(b.def.minions * grown * (b.phase === 2 ? 1.25 : 1));
     for (let k = 0; k < minions; k++) units.spawnEnemy(b.def.u + (Math.random() - 0.5) * 4 * b.def.scale, b.z + 1.5 * b.def.scale, k % 25 === 24, true);
     this.ringAt(aim, zHit, reach * 1.05, attack === 'shock' ? '#ff6a4a' : '#ffb03a', 0.55);
     this.burst(aim, zHit, 1, 18, SOLDIER_BITS, 7, 0.22);
@@ -1403,8 +1407,9 @@ export class Game {
   }
 
   private troopBoom(u: number, z: number) {
-    const r = MODE_BY_ID.bomber.blast * this.mods.bomberBlast;
-    this.blast(u, z, r, 10);
+    const { blast, blastDamage } = MODE_BY_ID.bomber;
+    // No boss damage here: the brick's own hit already counted, and the blast would slip past the boss's melt limit.
+    this.blast(u, z, blast * this.mods.bomberBlast, 0, blastDamage);
   }
 
   private killBoss(b: Boss) {
@@ -1601,10 +1606,10 @@ export class Game {
     this.bombs = this.bombs.filter((b) => b.y > 0.3);
   }
 
-  private blast(u: number, z: number, r: number, bossDamage: number) {
+  private blast(u: number, z: number, r: number, bossDamage: number, damage = 8) {
     const { units } = this;
     units.each(units.enemies, u, z, r, (i) => {
-      units.enemies.hp[i] -= 8;
+      units.enemies.hp[i] -= damage;
       if (Math.random() < 0.35) this.burst(units.enemies.u[i], units.enemies.z[i], 0.4, 2, MONSTER_BITS, 7, 0.24);
     });
     for (const b of this.bosses) if (bossDamage && b.hp > 0 && Math.hypot(b.def.u - u, b.z - z) < r + b.target.r) this.hitBoss(b, bossDamage, u, z, 2);

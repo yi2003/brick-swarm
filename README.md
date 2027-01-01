@@ -34,13 +34,14 @@ Also in the URL: `?level=3` starts there, `?hud=0` starts clean, `?debug` expose
 - `×` gates copy the unit that walks through, super bricks included. `+` gates add that many basic soldiers beside it. Side-by-side pairs are a choice: pick a path or split the crowd.
 - Base fire rate is deliberately slow — swarm size comes from gates, not cannon spam. Twin barrels add parallel streams without also multiplying trigger rate; drum / boost strips are soft-capped.
 - Crates drop toys: twin/triple barrels, airstrike jet, golem, patch kit, wind-up drum, spring swarm, bowling marble (Level 4) and glow beacon (Level 5).
-- Troop modes trade rate for width, armor or blast: Rapid, Spread shotgun, Shield tanks, Bomber pierce.
+- Troop modes trade rate for width, armor or blast: Rapid, Spread shotgun, Shield tanks, Bomber pierce. They are tuned to win about equally often; gates copy a brick's hp and blast too, so small changes in `Modes.ts` go a long way.
+- Boss roars bring more monsters as the fight goes on, from 35% of `minions` at the start to all of them at 40 s.
 - Selectable ultimates charge from combat: **Summon Gate** (temporary ×2), **Rainbow Rage** (speed + ~2× impact), **Toy UFO** (tractor-beam abduction). Pick with the chips above the troop row; fire with ULT / `U`.
 - Levels 2–5 add **red hazard gates** (`−N` / `÷2` with warning stripes) beside blue helpers, and **one enemy brick outpost** per level that reinforces slowly until destroyed — capturing it pushes the frontline and dumps friendly reinforcements.
 - Arena props stay sparse on purpose (≤2 per level): a TNT, track switch, or bounce pad with open wooden-track space around it so mobile portrait stays readable.
 - Bosses telegraph slam / boulder / shockwave attacks, raise a glowing shield in phase 2 (~50% HP), and expose a weak core that takes bonus damage.
 - At 1,800 soldiers the surplus turns into golden super bricks worth three each.
-- A boss can only be chipped so fast (`melt` in `LevelData.ts`). Surplus soldiers bounce off and crowd round it. Champions, golems and bombs ignore that limit.
+- A boss can only be chipped so fast (`melt` in `LevelData.ts`). Surplus soldiers bounce off and crowd round it. Champions, golems and airstrike bombs ignore that limit; Bomber bricks do not.
 
 ## How it fits together
 

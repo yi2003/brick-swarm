@@ -77,6 +77,7 @@ export interface BossDef {
   /** Most damage per second the crowd can do, which sets how long the fight lasts. */
   melt: number;
   roarEvery: number;
+  /** Monsters per roar once the fight is 40 s old; earlier roars bring fewer. */
   minions: number;
 }
 
@@ -160,12 +161,12 @@ export const LEVELS: LevelDef[] = [
     },
     walls: [{ u: -2.12, z0: -6, z1: -27 }],
     gates: [
-      { u: -4, z: -11, w: 3.38, op: 'add', value: 1, color: 'blue', upgrade: { every: 40, max: 3 } },
-      { u: -4, z: -19, w: 3.38, op: 'add', value: 1, color: 'blue', upgrade: { every: 90, max: 3 } },
+      { u: -4, z: -11, w: 3.38, op: 'add', value: 1, color: 'blue', upgrade: { every: 70, max: 3 } },
+      { u: -4, z: -19, w: 3.38, op: 'add', value: 1, color: 'blue', upgrade: { every: 180, max: 3 } },
       { u: 2.5, z: -15, w: 3.88, op: 'mul', value: 4, color: 'yellow' },
       // Wide sweep covers yellow through the right edge so parked u=4 still eats −5.
-      { u: 1.6, z: -15, w: 3.2, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.5, period: 3.6 } },
-      { u: 1.88, z: -25, w: 3.12, op: 'mul', value: 10, color: 'red', slide: { amp: 2.12, period: 5.4 } },
+      { u: 1.6, z: -15, w: 3.8, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.5, period: 3.6 } },
+      { u: 1.88, z: -25, w: 3.12, op: 'mul', value: 8, color: 'red', slide: { amp: 2.12, period: 5.4 } },
     ],
     crates: [
       // Twin sits on the boost ledge — active steer, not a free AFK farm at u=4.
@@ -178,13 +179,13 @@ export const LEVELS: LevelDef[] = [
     props: [{ kind: 'switch', u: 4.8, z: -18, boostHalf: 2.2 }],
     // Single outpost — fun target, not a second spawn lane.
     towers: [{ u: 2.6, z: -32.5, hp: 75, reinforce: 8, every: 8.5, scale: 0.88 }],
-    bosses: [{ kind: 'gorilla', name: 'Armored Brick Gorilla', hp: 840, melt: 23, u: 0, z: -39, scale: 1.35, main: true, roarEvery: 7.8, minions: 64 }],
+    bosses: [{ kind: 'gorilla', name: 'Armored Brick Gorilla', hp: 840, melt: 23, u: 0, z: -39, scale: 1.35, main: true, roarEvery: 7.8, minions: 84 }],
     waves: [
       { at: 3, n: 16, over: 6 },
-      { at: 12, n: 70, over: 8, brutes: 2 },
-      { at: 24, n: 165, over: 10, brutes: 4 },
-      { at: 36, n: 260, over: 11, brutes: 7 },
-      { at: 49, n: 350, over: 12, brutes: 11 },
+      { at: 12, n: 85, over: 8, brutes: 2 },
+      { at: 24, n: 200, over: 10, brutes: 4 },
+      { at: 36, n: 320, over: 11, brutes: 7 },
+      { at: 49, n: 430, over: 12, brutes: 11 },
     ],
     loop: 11,
     enemyStrip: { u0: -1.62, u1: 5.5, z0: -4, z1: -27 },
@@ -194,21 +195,23 @@ export const LEVELS: LevelDef[] = [
     biome: 'track',
     lane: { half: () => 6.5, center: (z) => 2.1 * Math.sin(((z + 1) * Math.PI * 2) / 40) * smooth(0, -5, z) },
     walls: [{ u: 3.12, z0: -5, z1: -28 }],
+    // Yellow pays more but every gate on it travels, so it has to be followed; blue stands still and pays less.
     gates: [
-      { u: -3.05, z: -10, w: 3.35, op: 'mul', value: 2, color: 'yellow' },
-      { u: 0.95, z: -10, w: 3.35, op: 'add', value: 2, color: 'blue' },
-      { u: -3.3, z: -17, w: 3.25, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.35, period: 5.8 } },
-      { u: 1.2, z: -17, w: 3.2, op: 'add', value: 3, color: 'blue', upgrade: { every: 55, max: 5 } },
-      // Wide sweep across yellow↔blue so parked AFK on either path eventually eats −5.
-      { u: -1.0, z: -17, w: 3.15, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.3, period: 4.0, phase: 0.6 } },
-      { u: -2.2, z: -24.5, w: 3.55, op: 'mul', value: 6, color: 'red', slide: { amp: 1.45, period: 6.5, phase: 2 } },
-      { u: 4.81, z: -24.5, w: 3, op: 'add', value: 2, color: 'blue', upgrade: { every: 60, max: 4 } },
+      { u: -2.7, z: -10, w: 2.6, op: 'mul', value: 2, color: 'yellow', slide: { amp: 1.7, period: 5 } },
+      { u: 1.5, z: -10, w: 2.8, op: 'add', value: 1, color: 'blue' },
+      { u: -3.2, z: -17, w: 2.6, op: 'mul', value: 5, color: 'yellow', slide: { amp: 1.3, period: 5.8, phase: 3 } },
+      { u: 1.55, z: -17, w: 2.7, op: 'add', value: 2, color: 'blue' },
+      // Sweeps yellow↔blue so a parked cannon eventually eats −5; narrow enough that one path is always open.
+      { u: -0.4, z: -17, w: 2.4, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.3, period: 4.0, phase: 0.6 } },
+      { u: -1.6, z: -24.5, w: 3, op: 'mul', value: 6, color: 'red', slide: { amp: 2.8, period: 6.5, phase: 2 } },
+      // The only gate on the boost lane, so it has to pay enough to be worth the trip.
+      { u: 4.81, z: -24.5, w: 3, op: 'add', value: 4, color: 'blue', upgrade: { every: 60, max: 6 } },
     ],
     // Twin → drum → golem (signature mid toy kept; jet dropped for space).
     crates: [
-      { u: 5.1, z: -9, hp: 12, reward: 'twin' },
-      { u: -5.2, z: -16.5, hp: 18, reward: 'drum' },
-      { u: 5.0, z: -28, hp: 40, reward: 'golem' },
+      { u: 5.1, z: -9, hp: 8, reward: 'twin' },
+      { u: -5.2, z: -16.5, hp: 12, reward: 'drum' },
+      { u: 5.0, z: -28, hp: 28, reward: 'golem' },
     ],
     boosts: [{ u0: 3.12, u1: 6.5, z0: -3, z1: -28, speed: 1.75, rapid: 1.18 }],
     // One bounce pad in open mid-lane space.
@@ -217,14 +220,14 @@ export const LEVELS: LevelDef[] = [
     bosses: [
       { kind: 'trex', name: 'Mini Rex', hp: 140, melt: 18, u: -4, z: -33.5, scale: 0.68, advance: 0.24, roarEvery: 11, minions: 7 },
       { kind: 'trex', name: 'Mini Rex', hp: 140, melt: 18, u: 4, z: -33.5, scale: 0.68, advance: 0.24, roarEvery: 11, minions: 7 },
-      { kind: 'trex', name: 'Giant Brick T-Rex King', hp: 1080, melt: 27, u: 0, z: -39.5, scale: 1.5, main: true, crown: true, roarEvery: 7.2, minions: 74 },
+      { kind: 'trex', name: 'Giant Brick T-Rex King', hp: 1000, melt: 27, u: 0, z: -39.5, scale: 1.5, main: true, crown: true, roarEvery: 7.2, minions: 42 },
     ],
     waves: [
       { at: 3, n: 16, over: 5.5 },
-      { at: 13, n: 55, over: 7.5, brutes: 1 },
-      { at: 26, n: 125, over: 9.5, brutes: 3 },
-      { at: 40, n: 200, over: 11, brutes: 5 },
-      { at: 54, n: 270, over: 12, brutes: 8 },
+      { at: 13, n: 58, over: 7.5, brutes: 1 },
+      { at: 26, n: 160, over: 9.5, brutes: 3 },
+      { at: 40, n: 300, over: 11, brutes: 5 },
+      { at: 54, n: 420, over: 12, brutes: 8 },
     ],
     loop: 13,
     enemyStrip: { u0: -6.12, u1: 2.62, z0: -4, z1: -28 },
@@ -264,14 +267,14 @@ export const LEVELS: LevelDef[] = [
     bosses: [
       { kind: 'dragon', name: 'Cliff Drake', hp: 160, melt: 19, u: -4.2, z: -33, scale: 0.7, advance: 0.2, roarEvery: 11, minions: 8 },
       { kind: 'dragon', name: 'Cliff Drake', hp: 160, melt: 19, u: 4.2, z: -33, scale: 0.7, advance: 0.2, roarEvery: 11, minions: 8 },
-      { kind: 'dragon', name: 'Mega Brick Dragon', hp: 1180, melt: 26, u: 0, z: -39.5, scale: 1.4, main: true, crown: true, roarEvery: 7.0, minions: 80 },
+      { kind: 'dragon', name: 'Mega Brick Dragon', hp: 1180, melt: 26, u: 0, z: -39.5, scale: 1.4, main: true, crown: true, roarEvery: 7.0, minions: 115 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
       { at: 13, n: 70, over: 8, brutes: 2 },
-      { at: 24, n: 160, over: 10, brutes: 4 },
-      { at: 36, n: 255, over: 11, brutes: 7 },
-      { at: 48, n: 340, over: 12, brutes: 10 },
+      { at: 24, n: 216, over: 10, brutes: 4 },
+      { at: 36, n: 380, over: 11, brutes: 7 },
+      { at: 48, n: 510, over: 12, brutes: 10 },
     ],
     loop: 11,
     enemyStrip: { u0: -3.75, u1: 3.75, z0: -11, z1: -27 },
@@ -313,14 +316,14 @@ export const LEVELS: LevelDef[] = [
     bosses: [
       { kind: 'trex', name: 'Attic Hatchling', hp: 145, melt: 18, u: -4.4, z: -34, scale: 0.66, advance: 0.24, roarEvery: 11, minions: 7 },
       { kind: 'trex', name: 'Attic Hatchling', hp: 145, melt: 18, u: 4.4, z: -34, scale: 0.66, advance: 0.24, roarEvery: 11, minions: 7 },
-      { kind: 'gorilla', name: 'Glow Goliath Gorilla', hp: 1220, melt: 28, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, roarEvery: 7.2, minions: 78 },
+      { kind: 'gorilla', name: 'Glow Goliath Gorilla', hp: 1220, melt: 28, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, roarEvery: 7.2, minions: 113 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 14, n: 60, over: 8, brutes: 2 },
-      { at: 26, n: 145, over: 10, brutes: 3 },
-      { at: 40, n: 230, over: 11, brutes: 6 },
-      { at: 53, n: 300, over: 12, brutes: 8 },
+      { at: 14, n: 75, over: 8, brutes: 2 },
+      { at: 26, n: 240, over: 10, brutes: 3 },
+      { at: 40, n: 390, over: 11, brutes: 6 },
+      { at: 53, n: 510, over: 12, brutes: 8 },
     ],
     loop: 12,
     enemyStrip: { u0: -5.8, u1: 5.8, z0: -5, z1: -30 },
