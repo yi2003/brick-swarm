@@ -1016,12 +1016,17 @@ export class GateModel {
   private readonly film: ShaderMaterial;
   private readonly text: MeshBasicMaterial;
   private readonly sign: Mesh;
+  private readonly baseFilm: Color;
+  private readonly baseHazard: number;
   private pulse = 0;
   private glow = 0;
+  private dynamicMode: 'normal' | 'warn' | 'flipped' | 'disabled' = 'normal';
 
   constructor(private readonly def: GateDef) {
     const { frame, film } = GATE_COLORS[def.color];
     const hazard = def.color === 'hazard' || def.op === 'sub' || def.op === 'div';
+    this.baseFilm = new Color(film);
+    this.baseHazard = hazard ? 1 : 0;
     const w = def.w;
     const h = 2.5;
     // Leaning back towards the camera keeps the number readable from above.
@@ -1069,10 +1074,34 @@ export class GateModel {
     this.setValue(def.value);
   }
 
-  setValue(v: number) {
-    this.text.map = label(gateGlyph(this.def.op, v));
+  setValue(v: number, op: GateDef['op'] = this.def.op) {
+    this.text.map = label(gateGlyph(op, v));
     this.text.needsUpdate = true;
     this.pulse = 1;
+  }
+
+  /** Dynamic L5-L8 gate visual state: warn (0.8s flash), flipped (red hazard), disabled (EMP lockout). */
+  setDynamicState(mode: 'normal' | 'warn' | 'flipped' | 'disabled', op?: GateDef['op'], value?: number) {
+    if (this.dynamicMode === mode && op === undefined && value === undefined) return;
+    this.dynamicMode = mode;
+    if (mode === 'disabled') {
+      this.film.uniforms.uColor.value.set('#475569');
+      this.film.uniforms.uHazard.value = 0;
+      this.text.map = label('EMP');
+      this.text.needsUpdate = true;
+    } else if (mode === 'flipped') {
+      this.film.uniforms.uColor.value.set('#c41018');
+      this.film.uniforms.uHazard.value = 1;
+      if (op && value !== undefined) this.setValue(value, op);
+    } else if (mode === 'warn') {
+      this.film.uniforms.uColor.value.set('#ff5522');
+      this.film.uniforms.uHazard.value = 1;
+      if (op && value !== undefined) this.setValue(value, op);
+    } else {
+      this.film.uniforms.uColor.value.copy(this.baseFilm);
+      this.film.uniforms.uHazard.value = this.baseHazard;
+      if (op && value !== undefined) this.setValue(value, op);
+    }
   }
 
   hit() {
@@ -1091,7 +1120,15 @@ export class GateModel {
 
   update(dt: number) {
     this.pulse *= Math.exp(-dt * 7);
-    this.film.uniforms.uPulse.value = this.pulse + this.glow * (0.35 + 0.2 * Math.sin(time.value * 6));
+    if (this.dynamicMode === 'warn') {
+      const flash = Math.sin(time.value * 26) > 0;
+      this.film.uniforms.uColor.value.set(flash ? '#f0141e' : '#ffcf2e');
+      this.film.uniforms.uPulse.value = flash ? 0.9 : 0.2;
+    } else if (this.dynamicMode === 'disabled') {
+      this.film.uniforms.uPulse.value = 0;
+    } else {
+      this.film.uniforms.uPulse.value = this.pulse + this.glow * (0.35 + 0.2 * Math.sin(time.value * 6));
+    }
     this.sign.scale.setScalar(1 + this.pulse * 0.16 + this.glow * 0.04);
   }
 }

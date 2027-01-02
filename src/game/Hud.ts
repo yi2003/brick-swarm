@@ -54,6 +54,9 @@ export class Hud {
   private readonly bossName: HTMLElement;
   private readonly bossFill: HTMLElement;
   private readonly bossHp: HTMLElement;
+  private readonly eultWrap: HTMLElement;
+  private readonly eultTag: HTMLElement;
+  private readonly eultFill: HTMLElement;
   private readonly menuButton: HTMLButtonElement;
   private readonly menuBackdrop: HTMLElement;
   private readonly menuMods: HTMLElement;
@@ -95,6 +98,11 @@ export class Hud {
     const bar = make('div', 'boss-bar', boss);
     this.bossFill = make('div', 'boss-fill', bar);
     this.bossHp = make('div', 'boss-hp', bar);
+    this.eultWrap = make('div', 'eult-wrap', boss);
+    this.eultTag = make('span', 'eult-tag', this.eultWrap, 'ENEMY ULT');
+    const ebar = make('div', 'eult-bar', this.eultWrap);
+    this.eultFill = make('div', 'eult-fill', ebar);
+    this.eultWrap.hidden = true;
 
     const button = (label: string, title: string, act: () => void, parent: HTMLElement, cls = 'stud') => {
       const b = make('button', cls, parent, label);
@@ -225,6 +233,10 @@ export class Hud {
     this.shownHp = -1;
     this.phaseTag.textContent = '';
     this.bossFill.classList.remove('phase2', 'shielded', 'staggered');
+    this.eultWrap.hidden = i < 4;
+    this.eultWrap.classList.remove('warn', 'active');
+    this.eultTag.textContent = 'ENEMY ULT';
+    this.eultFill.style.transform = 'scaleX(0)';
     this.picks.forEach((b, k) => b.classList.toggle('on', k === i));
     if (save) this.syncSave(save, i);
   }
@@ -256,6 +268,15 @@ export class Hud {
     this.phaseTag.textContent = shielded ? `PHASE ${phase} · SHIELD` : `PHASE ${phase}`;
     this.bossFill.classList.toggle('phase2', phase >= 2);
     this.bossFill.classList.toggle('shielded', shielded);
+  }
+
+  setEnemyUlt(visible: boolean, fill: number, mode: 'charging' | 'warning' | 'active', label = 'ENEMY ULT') {
+    this.eultWrap.hidden = !visible;
+    if (!visible) return;
+    this.eultFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fill))})`;
+    this.eultWrap.classList.toggle('warn', mode === 'warning');
+    this.eultWrap.classList.toggle('active', mode === 'active');
+    if (this.eultTag.textContent !== label) this.eultTag.textContent = label;
   }
 
   setUnlockedModes(unlocked: ModeId[]) {

@@ -29,6 +29,8 @@ export interface GateDef {
   slide?: { amp: number; period: number; phase?: number };
   /** The value climbs by one every `every` hits, up to `max`. */
   upgrade?: { every: number; max: number };
+  /** Periodic L5-L8 polarity flip: flashes 0.8s then turns red hazard for `dur` seconds every `every` seconds. */
+  flip?: { every: number; dur: number; value?: number; phase?: number };
   /** Temporary summon-gate lifetime (seconds); omitted for permanent gates. */
   life?: number;
 }
@@ -93,6 +95,10 @@ export interface WaveDef {
   brutes?: number;
   /** Light fast flankers rushing down the outer edges toward the barricade (Levels 4+). */
   flankers?: number;
+  /** Shielded vanguards (40% front DR) charging the player's front line (Levels 5+). */
+  vanguards?: number;
+  /** Disruptor raiders knocking back front soldiers (Levels 5+). */
+  disruptors?: number;
 }
 
 export interface LevelDef {
@@ -310,16 +316,16 @@ export const LEVELS: LevelDef[] = [
       { u: 2.75, z0: -19, z1: -29 },
     ],
     gates: [
-      { u: 1.35, z: -11, w: 3.2, op: 'mul', value: 3, color: 'yellow' },
-      { u: 4.55, z: -11, w: 3.0, op: 'add', value: 2, color: 'blue' },
-      { u: -3.35, z: -18.5, w: 3.15, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.7, period: 5.6 } },
-      { u: 1.35, z: -18.5, w: 3.0, op: 'add', value: 3, color: 'blue', upgrade: { every: 55, max: 5 } },
+      { u: 1.35, z: -11, w: 3.2, op: 'mul', value: 3, color: 'yellow', slide: { amp: 1.15, period: 4.2 } },
+      { u: 4.55, z: -11, w: 3.0, op: 'add', value: 2, color: 'blue', flip: { every: 11.5, dur: 2.5, value: 5, phase: 4 } },
+      { u: -3.35, z: -18.5, w: 3.15, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.95, period: 4.4 } },
+      { u: 1.35, z: -18.5, w: 3.0, op: 'add', value: 3, color: 'blue', slide: { amp: 0.9, period: 4.6, phase: 1.5 }, upgrade: { every: 55, max: 5 } },
       // Sweeps yellow↔blue (and centre) so parked AFK on ×4 or +3 still feeds ÷2 often.
-      { u: -1.0, z: -18.5, w: 3.3, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.4, period: 3.8, phase: 0.4 } },
-      { u: -3.9, z: -26.5, w: 3.25, op: 'mul', value: 7, color: 'purple', slide: { amp: 1.15, period: 6.4, phase: 1.8 } },
-      { u: 1.1, z: -26.5, w: 3.05, op: 'add', value: 2, color: 'blue', upgrade: { every: 65, max: 4 } },
+      { u: -1.0, z: -18.5, w: 3.3, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.4, period: 3.4, phase: 0.4 } },
+      { u: -3.9, z: -26.5, w: 3.25, op: 'mul', value: 7, color: 'purple', slide: { amp: 1.35, period: 5.0, phase: 1.8 } },
+      { u: 1.1, z: -26.5, w: 3.05, op: 'add', value: 2, color: 'blue', upgrade: { every: 65, max: 4 }, flip: { every: 12.5, dur: 2.5, value: 5, phase: 8 } },
       // Late −4 rides the blue helper so parked centre/right AFK still bleeds bricks.
-      { u: 1.0, z: -26.5, w: 3.0, op: 'sub', value: 4, color: 'hazard', slide: { amp: 1.7, period: 4.2, phase: 2.0 } },
+      { u: 1.0, z: -26.5, w: 3.0, op: 'sub', value: 4, color: 'hazard', slide: { amp: 1.7, period: 3.8, phase: 2.0 } },
     ],
     // Twin → beacon (signature) → golem.
     crates: [
@@ -338,10 +344,10 @@ export const LEVELS: LevelDef[] = [
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 70, over: 8, brutes: 2, flankers: 4 },
-      { at: 25, n: 215, over: 10, brutes: 3, flankers: 6 },
-      { at: 39, n: 350, over: 11, brutes: 6, flankers: 8 },
-      { at: 52, n: 470, over: 12, brutes: 8, flankers: 10 },
+      { at: 13, n: 68, over: 8, brutes: 2, flankers: 4, disruptors: 2 },
+      { at: 25, n: 205, over: 10, brutes: 3, flankers: 6, vanguards: 2, disruptors: 3 },
+      { at: 39, n: 325, over: 11, brutes: 6, flankers: 8, vanguards: 3, disruptors: 4 },
+      { at: 52, n: 440, over: 12, brutes: 8, flankers: 10, vanguards: 4, disruptors: 4 },
     ],
     loop: 12,
     enemyStrip: { u0: -5.8, u1: 5.8, z0: -5, z1: -30 },
@@ -359,13 +365,13 @@ export const LEVELS: LevelDef[] = [
     walls: [{ u: 0, z0: -8, z1: -19 }],
     // From here on hazards get a row of their own, so they never cover another gate's number.
     gates: [
-      { u: -3.4, z: -10.5, w: 3.1, op: 'mul', value: 3, color: 'yellow', slide: { amp: 0.8, period: 5.2 } },
-      { u: 2.6, z: -10.5, w: 3, op: 'add', value: 2, color: 'blue' },
+      { u: -3.4, z: -10.5, w: 3.3, op: 'mul', value: 3, color: 'yellow', slide: { amp: 1.1, period: 4.2 } },
+      { u: 2.6, z: -10.5, w: 3.1, op: 'add', value: 2, color: 'blue', slide: { amp: 0.9, period: 4.6, phase: 2 }, flip: { every: 13, dur: 2.5, value: 5, phase: 6 } },
       // Covers left×3/×4 and right+2/+3 so parked left AFK at u=-4 cannot bypass the hazard indefinitely.
-      { u: -0.4, z: -14.2, w: 3.1, op: 'sub', value: 6, color: 'hazard', slide: { amp: 3.8, period: 3.8, phase: 0.4 } },
-      { u: -3.4, z: -18, w: 3, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.9, period: 6, phase: 2 } },
-      { u: 2.9, z: -18, w: 2.8, op: 'add', value: 3, color: 'blue', slide: { amp: 1.2, period: 5 }, upgrade: { every: 110, max: 4 } },
-      { u: 0, z: -27.5, w: 3.2, op: 'mul', value: 6, color: 'purple', slide: { amp: 3.2, period: 6.6, phase: 1 } },
+      { u: -0.4, z: -14.2, w: 3.1, op: 'sub', value: 6, color: 'hazard', slide: { amp: 3.8, period: 3.4, phase: 0.4 } },
+      { u: -3.4, z: -18, w: 3.2, op: 'mul', value: 4, color: 'yellow', slide: { amp: 1.2, period: 4.7, phase: 2 } },
+      { u: 2.9, z: -18, w: 2.9, op: 'add', value: 3, color: 'blue', slide: { amp: 1.35, period: 4.3 }, upgrade: { every: 110, max: 4 } },
+      { u: 0, z: -27.5, w: 3.2, op: 'mul', value: 6, color: 'purple', slide: { amp: 3.4, period: 5.2, phase: 1 } },
     ],
     crates: [
       { u: -5.8, z: -14.5, hp: 14, reward: 'twin' },
@@ -378,13 +384,13 @@ export const LEVELS: LevelDef[] = [
       { kind: 'syrup', u: 0, z: -23, r: 2.9 },
     ],
     towers: [{ u: 3.4, z: -32, hp: 95, reinforce: 8, every: 8.5, scale: 0.9 }],
-    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1120, melt: 29, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 9 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 72 }],
+    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1320, melt: 31, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 8.2 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 68 }],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 12, n: 68, over: 8, brutes: 2, flankers: 6 },
-      { at: 24, n: 180, over: 10, brutes: 4, flankers: 8 },
-      { at: 37, n: 310, over: 11, brutes: 7, flankers: 10 },
-      { at: 50, n: 400, over: 12, brutes: 10, flankers: 10 },
+      { at: 12, n: 60, over: 8, brutes: 2, flankers: 4, vanguards: 2 },
+      { at: 24, n: 145, over: 10, brutes: 4, flankers: 6, vanguards: 2, disruptors: 2 },
+      { at: 37, n: 245, over: 11, brutes: 6, flankers: 8, vanguards: 3, disruptors: 3 },
+      { at: 50, n: 340, over: 12, brutes: 9, flankers: 8, vanguards: 4, disruptors: 4 },
     ],
     loop: 11.5,
     enemyStrip: { u0: -4.2, u1: 4.2, z0: -4, z1: -21 },
@@ -397,13 +403,13 @@ export const LEVELS: LevelDef[] = [
     lane: { half: () => 7.6, height: (z) => 0.5 + 4.2 * smooth(6, -50, z) },
     walls: [{ u: 4.5, z0: -4, z1: -27 }],
     gates: [
-      { u: -2.5, z: -10, w: 3.0, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.3, period: 4.6 } },
-      { u: 2.6, z: -10, w: 2.8, op: 'add', value: 1, color: 'blue' },
-      { u: -1, z: -14, w: 2.7, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.0, period: 3.8 } },
-      { u: -1.2, z: -18.5, w: 3.2, op: 'mul', value: 5, color: 'yellow', slide: { amp: 3, period: 5.4, phase: 1.5 } },
+      { u: -2.5, z: -10, w: 3.0, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.5, period: 3.8 } },
+      { u: 2.6, z: -10, w: 2.8, op: 'add', value: 1, color: 'blue', slide: { amp: 0.9, period: 4.4, phase: 1 }, flip: { every: 10.5, dur: 2.5, value: 5, phase: 4.5 } },
+      { u: -1, z: -14, w: 2.7, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.0, period: 3.4 } },
+      { u: -1.2, z: -18.5, w: 3.2, op: 'mul', value: 5, color: 'yellow', slide: { amp: 3.1, period: 4.4, phase: 1.5 } },
       // The plunger lane: one generous gate for anyone who gives up the middle.
       { u: 6.05, z: -18.5, w: 2.6, op: 'add', value: 4, color: 'blue', upgrade: { every: 60, max: 6 } },
-      { u: -1, z: -27, w: 3.1, op: 'mul', value: 6, color: 'purple', slide: { amp: 3.4, period: 6.3, phase: 3 } },
+      { u: -1, z: -27, w: 3.1, op: 'mul', value: 6, color: 'purple', slide: { amp: 3.5, period: 5.0, phase: 3 } },
     ],
     crates: [
       { u: 6.05, z: -10, hp: 12, reward: 'twin' },
@@ -419,16 +425,16 @@ export const LEVELS: LevelDef[] = [
     bosses: [
       { kind: 'robot', name: 'Tilt Bot', hp: 170, melt: 19, u: 4.6, z: -34, scale: 0.66, advance: 0.22, roarEvery: 11, minions: 9 },
       // The only main boss that walks: a slow crowd lets it reach the cannon.
-      { kind: 'robot', name: 'Jackpot Robot', hp: 960, melt: 28, u: 0, z: -39.8, scale: 1.4, main: true, crown: true, advance: 0.07, attacks: ['boulder', 'slam', 'boulder', 'shock'], roarEvery: 7, minions: 82 },
+      { kind: 'robot', name: 'Jackpot Robot', hp: 1180, melt: 29, u: 0, z: -39.8, scale: 1.4, main: true, crown: true, advance: 0.07, attacks: ['boulder', 'slam', 'boulder', 'shock'], roarEvery: 7, minions: 82 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 72, over: 8, brutes: 2, flankers: 4 },
-      { at: 25, n: 195, over: 10, brutes: 4, flankers: 6 },
-      { at: 38, n: 350, over: 11, brutes: 7, flankers: 8 },
-      { at: 50, n: 470, over: 12, brutes: 10, flankers: 10 },
+      { at: 13, n: 72, over: 8, brutes: 2, flankers: 4, disruptors: 2 },
+      { at: 25, n: 195, over: 10, brutes: 4, flankers: 6, vanguards: 3, disruptors: 3 },
+      { at: 38, n: 350, over: 11, brutes: 7, flankers: 8, vanguards: 4, disruptors: 5 },
+      { at: 50, n: 470, over: 12, brutes: 10, flankers: 10, vanguards: 6, disruptors: 6 },
       // Steering well wins before this one lands; a cannon that never moves is still here.
-      { at: 61, n: 760, over: 11, brutes: 16, flankers: 12 },
+      { at: 61, n: 760, over: 11, brutes: 16, flankers: 12, vanguards: 8, disruptors: 8 },
     ],
     loop: 9,
     enemyStrip: { u0: -4.6, u1: 4, z0: -4, z1: -27 },
@@ -446,14 +452,14 @@ export const LEVELS: LevelDef[] = [
     },
     walls: [{ u: 3.9, z0: -13, z1: -24 }],
     gates: [
-      { u: -3, z: -9, w: 3, op: 'mul', value: 3, color: 'yellow', slide: { amp: 1.5, period: 5 } },
-      { u: 2.6, z: -9, w: 3, op: 'add', value: 3, color: 'blue' },
-      { u: 0, z: -15, w: 3, op: 'sub', value: 6, color: 'hazard', slide: { amp: 2.3, period: 3.4 } },
-      { u: -1.9, z: -18.5, w: 2.8, op: 'mul', value: 4, color: 'yellow', slide: { amp: 2.2, period: 5.6, phase: 2 } },
-      { u: 2, z: -18.5, w: 2.6, op: 'add', value: 2, color: 'blue' },
-      { u: -0.6, z: -22, w: 3, op: 'div', value: 2, color: 'hazard', slide: { amp: 2.6, period: 4.1, phase: 1 } },
-      { u: -1.8, z: -28, w: 3.2, op: 'mul', value: 7, color: 'purple', slide: { amp: 2.4, period: 6.4, phase: 1 } },
-      { u: 3.9, z: -28, w: 2.8, op: 'add', value: 4, color: 'blue', slide: { amp: 1.3, period: 5, phase: 2 } },
+      { u: -3, z: -9, w: 3, op: 'mul', value: 3, color: 'yellow', slide: { amp: 1.8, period: 4.0 } },
+      { u: 2.6, z: -9, w: 3, op: 'add', value: 3, color: 'blue', slide: { amp: 1.0, period: 4.5, phase: 2 }, flip: { every: 11, dur: 2.5, value: 5, phase: 5 } },
+      { u: 0, z: -15, w: 3, op: 'sub', value: 6, color: 'hazard', slide: { amp: 2.5, period: 3.1 } },
+      { u: -1.9, z: -18.5, w: 2.8, op: 'mul', value: 4, color: 'yellow', slide: { amp: 2.4, period: 4.5, phase: 2 } },
+      { u: 2, z: -18.5, w: 2.6, op: 'add', value: 2, color: 'blue', slide: { amp: 1.1, period: 4.8, phase: 1 }, flip: { every: 12.5, dur: 2.5, value: 5, phase: 9.5 } },
+      { u: -0.6, z: -22, w: 3, op: 'div', value: 2, color: 'hazard', slide: { amp: 2.7, period: 3.6, phase: 1 } },
+      { u: -1.8, z: -28, w: 3.2, op: 'mul', value: 7, color: 'purple', slide: { amp: 2.6, period: 5.0, phase: 1 } },
+      { u: 3.9, z: -28, w: 2.8, op: 'add', value: 4, color: 'blue', slide: { amp: 1.4, period: 4.2, phase: 2 } },
     ],
     crates: [
       { u: -5.7, z: -13.5, hp: 20, reward: 'triple' },
@@ -468,17 +474,17 @@ export const LEVELS: LevelDef[] = [
     towers: [{ u: 3.8, z: -32, hp: 100, reinforce: 8, every: 8.5, scale: 0.9 }],
     bosses: [
       { kind: 'squid', name: 'Star Pup', hp: 170, melt: 19, u: -4.4, z: -34, scale: 0.66, advance: 0.2, roarEvery: 11, minions: 9 },
-      { kind: 'squid', name: 'Captain Squid', hp: 1550, melt: 26, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 11 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 98 },
+      { kind: 'squid', name: 'Captain Squid', hp: 1860, melt: 30, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 9.5 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 88 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 76, over: 8, brutes: 2, flankers: 8 },
-      { at: 25, n: 208, over: 10, brutes: 4, flankers: 10 },
-      { at: 37, n: 350, over: 11, brutes: 8, flankers: 14 },
+      { at: 13, n: 72, over: 8, brutes: 2, flankers: 6, disruptors: 2 },
+      { at: 25, n: 195, over: 10, brutes: 4, flankers: 8, vanguards: 2, disruptors: 3 },
+      { at: 37, n: 315, over: 11, brutes: 7, flankers: 10, vanguards: 4, disruptors: 4 },
       // Endgame climax surge hits at 50s while Captain Squid is still fighting — forces a real last stand.
-      { at: 50, n: 850, over: 12, brutes: 16, flankers: 16 },
+      { at: 50, n: 620, over: 12, brutes: 13, flankers: 12, vanguards: 6, disruptors: 6 },
     ],
-    loop: 9.5,
+    loop: 11.5,
     enemyStrip: { u0: -4.3, u1: 3.4, z0: -4, z1: -24 },
   },
 ];

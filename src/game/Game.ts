@@ -1,6 +1,6 @@
 import { Group, InstancedMesh, MathUtils, Mesh, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Object3D } from 'three';
-import { buildBossShield, buildProp, buildTelegraph, setSwitchVisual } from './ArenaProps';
+import { buildBossShield, buildEnemyUltTelegraph, buildProp, buildTelegraph, setSwitchVisual } from './ArenaProps';
 import type { ArenaProp, PropKind } from './ArenaProps';
 import { AudioEngine } from './AudioEngine';
 import { Autopilot } from './Autopilot';
@@ -87,6 +87,18 @@ interface FallingPart {
   delay: number;
 }
 
+export type EnemyUltKind = 'emp' | 'shieldWave' | 'artillery' | 'tentacleSlam' | 'inkVortex';
+
+export interface EnemyUltZone {
+  shape: 'rect' | 'circle';
+  u: number;
+  z: number;
+  halfW: number;
+  halfD: number;
+  r: number;
+  side: number;
+}
+
 interface Gate {
   def: GateDef;
   state: GateState;
@@ -94,6 +106,17 @@ interface Gate {
   hits: number;
   /** Remaining life for temporary summon gates; Infinity for permanent. */
   life: number;
+  /** Original buff op/value so temporary flips & EMP lockouts restore cleanly. */
+  baseOp: GateDef['op'];
+  baseValue: number;
+  /** Seconds remaining disabled by L5 EMP. */
+  disabledTime: number;
+  /** 0.8s flashing warning before flipping into a red hazard gate. */
+  flipWarnTime: number;
+  /** Seconds remaining flipped as a temporary red hazard gate. */
+  flippedTime: number;
+  flipValue: number;
+  nextFlipAt: number;
 }
 interface Crate {
   def: CrateDef;
@@ -132,6 +155,8 @@ interface Boss {
   /** Stagger window (seconds): pauses attacks and temporarily lifts the melt damage cap. */
   stagger: number;
   staggerCool: number;
+  /** Damage taken during the current stagger (capped at 14% max HP on Captain Squid). */
+  staggerDmgTaken: number;
   /** Brief death crack & top-to-bottom collapse before model cleanup. */
   dying: boolean;
   collapseAt: number;
@@ -166,6 +191,8 @@ interface Emitter {
   age: number;
   sent: number;
   flankersSent: number;
+  vanguardsSent: number;
+  disruptorsSent: number;
 }
 
 export type GameState = 'ready' | 'playing' | 'won' | 'lost';
@@ -205,6 +232,15 @@ export class Game {
   ultMeter = 0;
   /** Seconds remaining on the active ultimate effect. */
   ultTime = 0;
+  /** L5-L8 Enemy ULT meter (0..1), state, active kind, warning zone, and total casts. */
+  enemyUltMeter = 0;
+  enemyUltState: 'idle' | 'warning' | 'active' = 'idle';
+  enemyUltKind: EnemyUltKind | null = null;
+  enemyUltZone: EnemyUltZone | null = null;
+  enemyUltCount = 0;
+  /** L8 Ink Vortex pull duration (seconds) and Captain Squid's temporary Deep-Sea Shield duration. */
+  vortexTime = 0;
+  deepShieldTime = 0;
   towers: OutpostTower[] = [];
   /** How far the captured frontline has pushed (lane z). Lower = further toward boss. */
   frontline = 0;
@@ -268,6 +304,11 @@ export class Game {
   private winResult: { stars: number; isNewBest: boolean; bestTime: number | null } | null = null;
   private winModChoices: [InterModDef, InterModDef] | null = null;
   private selectedModId: string | null = null;
+  private enemyUltVisual: ReturnType<typeof buildEnemyUltTelegraph> | null = null;
+  private enemyUltTimer = 0;
+  private enemyUltWarnDur = 1.5;
+  private artilleryShotsLeft = 0;
+  private squidUltToggle = 0;
   private readonly tmpPos = new Vector3();
   private readonly tmpQuat = new Quaternion();
   private readonly tmpScale = new Vector3();
@@ -405,10 +446,20 @@ export class Game {
         model,
         hits: 0,
         life: Infinity,
+        baseOp: def.op,
+        baseValue: def.value,
+        disabledTime: 0,
+        flipWarnTime: 0,
+        flippedTime: 0,
+        flipValue: def.flip?.value ?? 5,
+        nextFlipAt: def.flip ? (def.flip.phase ?? def.flip.every) : Infinity,
         state: { u: def.u, z: def.z, w: def.w, op: def.op, value: def.value, active: true },
       };
     });
     this.units.gates = this.gates.map((g) => g.state);
+
+    this.enemyUltVisual = buildEnemyUltTelegraph();
+    this.root.add(this.enemyUltVisual.group);
 
     this.crates = level.crates.map((def) => {
       const model = new CrateModel(def.hp, def.reward, 2.6);
@@ -449,6 +500,7 @@ export class Game {
         shieldGrace: 0,
         stagger: 0,
         staggerCool: 0,
+        staggerDmgTaken: 0,
         dying: false,
         collapseAt: 0,
         collapsed: false,
@@ -509,6 +561,16 @@ export class Game {
     this.lastAimU = 0;
     this.ultMeter = 0;
     this.ultTime = 0;
+    this.enemyUltMeter = 0;
+    this.enemyUltState = 'idle';
+    this.enemyUltKind = null;
+    this.enemyUltZone = null;
+    this.enemyUltCount = 0;
+    this.enemyUltTimer = 0;
+    this.artilleryShotsLeft = 0;
+    this.squidUltToggle = 0;
+    this.vortexTime = 0;
+    this.deepShieldTime = 0;
     this.barrels = 1;
     this.cannon.setBarrels(1);
     this.cannonU = 0;
@@ -537,6 +599,7 @@ export class Game {
     this.hud.setMode(this.mode);
     this.hud.setUlt(this.ultId);
     this.hud.setUltMeter(0, false, false);
+    this.hud.setEnemyUlt(index >= 4, 0, 'charging', 'ENEMY ULT');
     this.hud.hideCard();
     this.hud.hideWorldTip();
     this.hud.showReady(false);
@@ -810,6 +873,24 @@ export class Game {
     this.audio.ult();
     this.hud.setUltMeter(0, false, true);
     this.hud.showToast(def.label + '!', def.blurb, 1.8);
+    // Player FIRE! counterplay: shatters Captain Squid's Deep-Sea Shield and L6 Vanguard front shields!
+    const shattered = this.units.shatterEnemyShields();
+    if (this.deepShieldTime > 0) {
+      this.deepShieldTime = 0;
+      this.vortexTime = Math.min(this.vortexTime, 0.35);
+      const main = this.bosses.find((b) => b.def.main && b.hp > 0);
+      if (main) {
+        this.ringAt(main.u, main.z, 7.5, '#54cdfa', 0.65);
+        this.burst(main.u, main.z, 2.4, 34, ['#54cdfa', '#c026d3', '#ffffff'], 9.5, 0.36, 1.2);
+        this.hitstop(60, 0.6);
+        this.audio.shieldBreak();
+        this.hitBoss(main, 65, main.u, main.z, 2);
+      }
+      this.hud.showToast('DEEP SHIELD SHATTERED!', 'Counter-ULT broke Captain Squid\'s vortex shield!', 2.0);
+    } else if (shattered > 0) {
+      this.audio.shieldBreak();
+      this.hud.showToast('SHIELDS SHATTERED!', `Broke ${shattered} armored vanguard shields!`, 1.8);
+    }
     if (this.ultId === 'summonGate') this.castSummonGate();
     else if (this.ultId === 'rainbowRage') this.castRainbowRage();
     else this.castToyUfo();
@@ -837,6 +918,13 @@ export class Game {
       model,
       hits: 0,
       life: this.ultTime,
+      baseOp: def.op,
+      baseValue: def.value,
+      disabledTime: 0,
+      flipWarnTime: 0,
+      flippedTime: 0,
+      flipValue: 5,
+      nextFlipAt: Infinity,
       state: { u, z, w: def.w, op: 'mul', value: 2, active: true },
     };
     this.gates.push(gate);
@@ -925,7 +1013,6 @@ export class Game {
         this.pilot.update(this, dt);
         this.steer(MathUtils.clamp(this.pilot.target - this.cannonU, -KEY_SPEED * dt, KEY_SPEED * dt));
         if (this.charge >= 1) this.launchChampion();
-        if (this.ultMeter >= 1) this.fireUlt();
       }
       const way = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
       if (way && !this.demo) this.steer(way * KEY_SPEED * dt);
@@ -941,10 +1028,12 @@ export class Game {
     this.lean *= Math.exp(-dt * 9);
 
     this.gates.forEach((g, i) => {
-      if (!g.state.active) return;
+      if (!g.state.active && g.disabledTime <= 0) return;
       g.state.u = g.life < Infinity ? g.state.u : this.gateU(i, 0);
     });
+    this.stepDynamicGates(dt);
     this.stepUlt(dt);
+    this.stepEnemyUlt(dt);
     this.stepTowers(dt);
     for (const [i, b] of this.bosses.entries()) this.stepBoss(b, i, dt);
     this.stepGiants(dt);
@@ -972,6 +1061,284 @@ export class Game {
     this.units.step(dt);
     this.peak = Math.max(this.peak, this.units.friends.n);
     this.vfx.update(dt);
+  }
+
+  private stepDynamicGates(dt: number) {
+    for (const g of this.gates) {
+      if (g.life < Infinity) continue;
+      if (g.disabledTime > 0) {
+        g.disabledTime = Math.max(0, g.disabledTime - dt);
+        g.state.active = false;
+        g.model.setDynamicState('disabled');
+        if (g.disabledTime <= 0) {
+          g.state.active = true;
+          g.state.op = g.baseOp;
+          g.state.value = g.baseValue;
+          g.model.setDynamicState('normal', g.baseOp, g.baseValue);
+        }
+        continue;
+      }
+      if (g.flippedTime > 0) {
+        g.flippedTime = Math.max(0, g.flippedTime - dt);
+        g.state.op = 'sub';
+        g.state.value = g.flipValue;
+        g.model.setDynamicState('flipped', 'sub', g.flipValue);
+        if (g.flippedTime <= 0) {
+          g.state.op = g.baseOp;
+          g.state.value = g.baseValue;
+          g.model.setDynamicState('normal', g.baseOp, g.baseValue);
+        }
+        continue;
+      }
+      if (g.flipWarnTime > 0) {
+        g.flipWarnTime = Math.max(0, g.flipWarnTime - dt);
+        g.model.setDynamicState('warn');
+        if (g.flipWarnTime <= 0) {
+          g.flippedTime = g.def.flip?.dur ?? 2.5;
+          g.state.op = 'sub';
+          g.state.value = g.flipValue;
+          g.model.setDynamicState('flipped', 'sub', g.flipValue);
+          this.audio.hazard();
+          this.ringAt(g.state.u, g.state.z, 2.8, '#f0141e', 0.35);
+        }
+        continue;
+      }
+      if (this.state === 'playing' && g.def.flip && this.clock >= g.nextFlipAt) {
+        g.flipWarnTime = 0.8;
+        g.nextFlipAt = this.clock + g.def.flip.every;
+        g.model.setDynamicState('warn');
+      }
+    }
+  }
+
+  /** L5-L8 Enemy ULT state machine: charges over time + rapid boss damage, 1.5s red ground warning, level-specific counterplay. */
+  private stepEnemyUlt(dt: number) {
+    if (this.vortexTime > 0) {
+      this.vortexTime = Math.max(0, this.vortexTime - dt);
+      this.units.vortexPull = this.vortexTime > 0 ? 1 : 0;
+      if (this.vortexTime > 0 && this.spark >= 2) {
+        this.spark -= 2;
+        this.burst((Math.random() - 0.5) * 8, -16 + (Math.random() - 0.5) * 10, 0.8, 2, ['#7e22ce', '#1e1b4b', '#54cdfa'], 5, 0.2, 0.5);
+      }
+    } else {
+      this.units.vortexPull = 0;
+    }
+    if (this.deepShieldTime > 0) this.deepShieldTime = Math.max(0, this.deepShieldTime - dt);
+
+    if (this.levelIndex < 4) {
+      this.enemyUltVisual?.hide();
+      return;
+    }
+    const main = this.bosses.find((b) => b.def.main && b.hp > 0 && !b.dying);
+    if (!main || this.state !== 'playing') {
+      this.enemyUltVisual?.hide();
+      this.hud.setEnemyUlt(this.levelIndex >= 4 && !!main, this.enemyUltMeter, 'charging', 'ENEMY ULT');
+      return;
+    }
+
+    if (this.enemyUltState === 'idle') {
+      this.enemyUltVisual?.hide();
+      if (main.stagger <= 0) {
+        this.enemyUltMeter = Math.min(1, this.enemyUltMeter + dt / 18.0);
+      }
+      const lbl = this.deepShieldTime > 0 ? `DEEP SHIELD (${this.deepShieldTime.toFixed(1)}s)` : 'ENEMY ULT';
+      this.hud.setEnemyUlt(true, this.enemyUltMeter, this.deepShieldTime > 0 ? 'active' : 'charging', lbl);
+      if (this.enemyUltMeter >= 1 && main.stagger <= 0) this.beginEnemyUltWarning(main);
+      return;
+    }
+
+    if (this.enemyUltState === 'warning') {
+      this.enemyUltTimer -= dt;
+      const progress = MathUtils.clamp(1 - this.enemyUltTimer / Math.max(0.1, this.enemyUltWarnDur), 0, 1);
+      const z = this.enemyUltZone;
+      if (z && this.enemyUltVisual) {
+        const col = this.enemyUltKind === 'inkVortex' ? '#c026d3' : '#ff1f2d';
+        if (z.shape === 'rect') {
+          this.enemyUltVisual.showRect(this.lane.x(z.u, z.z), this.lane.y(z.z) + 0.16, z.z, z.halfW, z.halfD, progress, time.value, col);
+        } else {
+          this.enemyUltVisual.showCircle(this.lane.x(z.u, z.z), this.lane.y(z.z) + 0.16, z.z, z.r, progress, time.value, col);
+        }
+      }
+      const tag = this.enemyUltTag(this.enemyUltKind);
+      this.hud.setEnemyUlt(true, 1, 'warning', tag);
+      if (this.enemyUltTimer <= 0) this.executeEnemyUlt(main);
+    }
+  }
+
+  private enemyUltTag(kind: EnemyUltKind | null) {
+    if (kind === 'emp') return 'INCOMING: EMP!';
+    if (kind === 'shieldWave') return 'INCOMING: SHIELD WAVE!';
+    if (kind === 'artillery') return 'INCOMING: ARTILLERY!';
+    if (kind === 'tentacleSlam') return 'BOSS ULT: TENTACLE!';
+    if (kind === 'inkVortex') return 'BOSS ULT: INK VORTEX!';
+    return 'BOSS ULT!';
+  }
+
+  private beginEnemyUltWarning(main: Boss) {
+    this.enemyUltState = 'warning';
+    this.enemyUltWarnDur = 1.5;
+    this.enemyUltTimer = 1.5;
+    const half = this.lane.halfAt(-18);
+    const side = this.cannonU < 0 ? -1 : 1;
+
+    if (this.levelIndex === 4) {
+      this.enemyUltKind = 'emp';
+      this.enemyUltZone = { shape: 'rect', u: side * (half * 0.5), z: -18, halfW: half * 0.5, halfD: 15, r: half * 0.5, side };
+      this.hud.showToast('INCOMING: EMP!', 'Move to the opposite side — buff gates will lock!', 1.5);
+    } else if (this.levelIndex === 5) {
+      this.enemyUltKind = 'shieldWave';
+      this.enemyUltZone = { shape: 'rect', u: 0, z: -24, halfW: Math.max(4.5, half - 0.3), halfD: 6, r: half, side: 0 };
+      this.hud.showToast('INCOMING: SHIELD WAVE!', 'Armored vanguards ahead — save FIRE! to shatter shields', 1.5);
+    } else if (this.levelIndex === 6) {
+      this.enemyUltKind = 'artillery';
+      this.artilleryShotsLeft = 2;
+      const aimZ = this.idleAimTime >= 3.0 ? -2.8 : -11.5;
+      const aimU = MathUtils.clamp(this.cannonU, -half + 1.2, half - 1.2);
+      this.enemyUltZone = { shape: 'circle', u: aimU, z: aimZ, halfW: 3.1, halfD: 3.1, r: 3.1, side };
+      this.hud.showToast('INCOMING: ARTILLERY!', '2-shot barrage locking your lane + gate flip!', 1.5);
+    } else {
+      const unlockVortex = main.hp <= main.def.hp * 0.6;
+      const useVortex = unlockVortex && (this.squidUltToggle % 2 === 1 || this.enemyUltCount >= 1 && this.squidUltToggle === 0);
+      this.squidUltToggle++;
+      if (useVortex) {
+        this.enemyUltKind = 'inkVortex';
+        this.enemyUltZone = { shape: 'circle', u: 0, z: -18, halfW: 6.2, halfD: 6.2, r: 6.2, side: 0 };
+        this.hud.showToast('BOSS ULT: INK VORTEX!', 'Pulls troops back + Deep Shield — counter with FIRE!', 1.5);
+      } else {
+        this.enemyUltKind = 'tentacleSlam';
+        this.enemyUltZone = { shape: 'rect', u: side * (half * 0.5), z: -19, halfW: half * 0.5, halfD: 15, r: half * 0.5, side };
+        this.hud.showToast('BOSS ULT: TENTACLE SLAM!', 'Half-lane slam — dodge to the safe side!', 1.5);
+      }
+    }
+    this.audio.ultAlarm();
+  }
+
+  private executeEnemyUlt(main: Boss) {
+    const kind = this.enemyUltKind;
+    const zone = this.enemyUltZone;
+    const f = this.units.friends;
+    this.enemyUltCount++;
+    this.audio.enemyUlt();
+    this.vfx.shake = Math.max(this.vfx.shake, 0.65);
+
+    if (kind === 'emp' && zone) {
+      // Clear non-shield soldiers in locked half-lane & lock buff gates on that side for 3s.
+      for (let i = 0; i < f.n; i++) {
+        if (f.hp[i] <= 0) continue;
+        const inSide = zone.side < 0 ? f.u[i] <= 0.3 : f.u[i] >= -0.3;
+        if (!inSide || f.z[i] > -2.5 || f.z[i] < -33) continue;
+        if (f.troop[i] === 1) {
+          f.hp[i] = Math.max(0, f.hp[i] - 2);
+          f.flash[i] = 1;
+          this.units.knock(f, i, zone.u, f.z[i] - 1, 8);
+        } else {
+          f.hp[i] = 0;
+        }
+      }
+      for (const g of this.gates) {
+        if (g.life < Infinity || g.baseOp === 'sub' || g.baseOp === 'div') continue;
+        const onSide = zone.side < 0 ? g.state.u <= 0.6 : g.state.u >= -0.6;
+        if (onSide) {
+          g.disabledTime = 3.0;
+          g.state.active = false;
+          g.model.setDynamicState('disabled');
+        }
+      }
+      // Punish staying parked inside the EMP lane without moving.
+      if (this.idleAimTime >= 2.5 && (zone.side < 0 ? this.cannonU <= 0.2 : this.cannonU >= -0.2)) {
+        this.onBreach(this.cannonU, 1, 'emp');
+      }
+      this.burst(zone.u, zone.z, 1.4, 34, ['#38bdf8', '#ff3b30', '#ffffff'], 9, 0.3, 1.1);
+      this.ringAt(zone.u, zone.z, 6.5, '#ff3b30', 0.6);
+    } else if (kind === 'shieldWave' && zone) {
+      // Pushback wave + squad of 40%-DR shielded vanguards.
+      for (let i = 0; i < f.n; i++) {
+        if (f.hp[i] <= 0 || f.z[i] < zone.z - zone.halfD - 3 || f.z[i] > zone.z + zone.halfD + 4) continue;
+        this.units.knock(f, i, f.u[i], zone.z - 4, f.troop[i] === 1 ? 6 : 14);
+        if (f.troop[i] !== 1 && Math.random() < 0.35) f.hp[i] = 0;
+        else if (f.hp[i] > 1) f.hp[i] -= 1;
+      }
+      for (let k = 0; k < 6; k++) {
+        const u = ((k / 5) - 0.5) * 9.0;
+        this.units.spawnSpecialEnemy(u, zone.z - 2 - (k % 2) * 1.4, 'vanguard', true);
+      }
+      this.burst(0, zone.z, 1.5, 30, ['#38bdf8', '#ffcf2e', '#ffffff'], 9, 0.32, 1.1);
+      this.ringAt(0, zone.z, 7.5, '#38bdf8', 0.6);
+    } else if (kind === 'artillery' && zone) {
+      // Obliterate undodged soldiers inside the artillery reticle; hit barricade if overlapping or player stayed parked.
+      this.units.each(f, zone.u, zone.z, zone.r, (i) => {
+        if (f.troop[i] === 1) {
+          f.hp[i] = Math.max(0, f.hp[i] - 2);
+          this.units.knock(f, i, zone.u, zone.z, 8);
+        } else {
+          f.hp[i] = 0;
+        }
+      });
+      if (Math.abs(-2 - zone.z) <= zone.r || (this.idleAimTime >= 2.2 && Math.abs(this.cannonU - zone.u) <= zone.r)) {
+        this.onBreach(zone.u, 1, 'artillery');
+      }
+      this.burst(zone.u, zone.z, 1.2, 32, ['#ff3b30', '#ffcf2e', '#ffffff'], 10, 0.34, 1.1);
+      this.ringAt(zone.u, zone.z, zone.r * 1.35, '#ff3b30', 0.5);
+      // Shot #1 flips one active blue buff gate into a temporary red hazard gate for 2.5s.
+      if (this.artilleryShotsLeft === 2) {
+        const blue = this.gates.find((g) => g.life === Infinity && g.def.color === 'blue' && g.state.active && g.flippedTime <= 0 && g.disabledTime <= 0);
+        if (blue) {
+          blue.flipWarnTime = 0;
+          blue.flippedTime = 2.5;
+          blue.flipValue = 5;
+          blue.state.op = 'sub';
+          blue.state.value = 5;
+          blue.model.setDynamicState('flipped', 'sub', 5);
+          this.ringAt(blue.state.u, blue.state.z, 3.0, '#f0141e', 0.4);
+        }
+      }
+      this.artilleryShotsLeft--;
+      if (this.artilleryShotsLeft > 0) {
+        // Queue shot #2 with 0.9s interval locking player's current position.
+        const half = this.lane.halfAt(-12);
+        const aimZ = this.idleAimTime >= 2.5 ? -2.8 : -11.5;
+        const aimU = MathUtils.clamp(this.cannonU, -half + 1.2, half - 1.2);
+        this.enemyUltWarnDur = 0.9;
+        this.enemyUltTimer = 0.9;
+        this.enemyUltZone = { shape: 'circle', u: aimU, z: aimZ, halfW: 3.1, halfD: 3.1, r: 3.1, side: aimU < 0 ? -1 : 1 };
+        this.audio.ultAlarm();
+        return;
+      }
+    } else if (kind === 'tentacleSlam' && zone) {
+      // Half-lane tentacle slam: kills all undodged regular soldiers, knocks back elites/shields.
+      for (let i = 0; i < f.n; i++) {
+        if (f.hp[i] <= 0) continue;
+        const inSide = zone.side < 0 ? f.u[i] <= 0.3 : f.u[i] >= -0.3;
+        if (!inSide || f.z[i] > -3.5 || f.z[i] < -34) continue;
+        if (f.big[i] || f.troop[i] === 1) {
+          f.hp[i] = Math.max(0, f.hp[i] - 2);
+          f.flash[i] = 1;
+          this.units.knock(f, i, zone.u, f.z[i] - 2, 13);
+        } else {
+          f.hp[i] = 0;
+        }
+      }
+      if (this.idleAimTime >= 2.5 && (zone.side < 0 ? this.cannonU <= 0.2 : this.cannonU >= -0.2)) {
+        this.onBreach(this.cannonU, 1, 'emp');
+      }
+      this.burst(zone.u, zone.z, 1.4, 38, ['#ff5f9e', '#ff3b30', '#ffd0e2'], 10, 0.36, 1.2);
+      this.ringAt(zone.u, zone.z, 7.2, '#ff3b30', 0.65);
+    } else if (kind === 'inkVortex' && zone) {
+      // Pulls & slows front troops for 2.5s + grants Captain Squid a 4.0s Deep-Sea Shield (breakable by FIRE!).
+      this.vortexTime = 2.5;
+      this.deepShieldTime = 4.0;
+      this.units.vortexPull = 1;
+      this.burst(main.u, main.z, 2.2, 34, ['#9333ea', '#54cdfa', '#1e1b4b'], 9, 0.34, 1.2);
+      this.ringAt(0, zone.z, 7.8, '#c026d3', 0.75);
+      this.ringAt(main.u, main.z, 5.5, '#9333ea', 0.65);
+    }
+
+    this.enemyUltMeter = 0;
+    this.enemyUltState = 'idle';
+    this.enemyUltKind = null;
+    this.enemyUltZone = null;
+    this.enemyUltVisual?.hide();
+    this.hud.setEnemyUlt(true, 0, this.deepShieldTime > 0 ? 'active' : 'charging', this.deepShieldTime > 0 ? `DEEP SHIELD (${this.deepShieldTime.toFixed(1)}s)` : 'ENEMY ULT');
   }
 
   private stepUlt(dt: number) {
@@ -1234,13 +1601,35 @@ export class Game {
           this.units.spawnEnemy(side * half, SPAWN_Z - Math.random() * 0.8, false, false, true);
         }
       }
+      const totalVanguards = e.wave.vanguards ?? 0;
+      if (totalVanguards > 0) {
+        const dueVan = Math.min(totalVanguards, Math.ceil((e.age / e.wave.over) * totalVanguards));
+        for (; e.vanguardsSent < dueVan; e.vanguardsSent++) {
+          const half = this.lane.halfAt(SPAWN_Z) - 1.5;
+          this.units.spawnSpecialEnemy((Math.random() * 2 - 1) * half, SPAWN_Z - Math.random() * 0.8, 'vanguard');
+        }
+      }
+      const totalDisruptors = e.wave.disruptors ?? 0;
+      if (totalDisruptors > 0) {
+        const dueDis = Math.min(totalDisruptors, Math.ceil((e.age / e.wave.over) * totalDisruptors));
+        for (; e.disruptorsSent < dueDis; e.disruptorsSent++) {
+          const half = this.lane.halfAt(SPAWN_Z) - 1.2;
+          this.units.spawnSpecialEnemy((Math.random() * 2 - 1) * half, SPAWN_Z - Math.random() * 0.8, 'disruptor');
+        }
+      }
     }
-    this.emitters = this.emitters.filter((e) => e.sent < e.wave.n || e.flankersSent < (e.wave.flankers ?? 0));
+    this.emitters = this.emitters.filter(
+      (e) =>
+        e.sent < e.wave.n
+        || e.flankersSent < (e.wave.flankers ?? 0)
+        || e.vanguardsSent < (e.wave.vanguards ?? 0)
+        || e.disruptorsSent < (e.wave.disruptors ?? 0),
+    );
   }
 
   private spawnWaveIndex(i: number) {
     const { waves } = this.level;
-    if (i < waves.length) this.emitters.push({ wave: waves[i], index: i + 1, age: 0, sent: 0, flankersSent: 0 });
+    if (i < waves.length) this.emitters.push({ wave: waves[i], index: i + 1, age: 0, sent: 0, flankersSent: 0, vanguardsSent: 0, disruptorsSent: 0 });
     else {
       const w = waves[waves.length - 2 + (i % 2)];
       const grow = 1.15 ** (i - waves.length + 1);
@@ -1250,11 +1639,15 @@ export class Game {
           n: Math.round(w.n * grow),
           brutes: Math.round((w.brutes ?? 0) * grow),
           flankers: w.flankers ? Math.round(w.flankers * grow) : undefined,
+          vanguards: w.vanguards ? Math.round(w.vanguards * grow) : undefined,
+          disruptors: w.disruptors ? Math.round(w.disruptors * grow) : undefined,
         },
         index: i + 1,
         age: 0,
         sent: 0,
         flankersSent: 0,
+        vanguardsSent: 0,
+        disruptorsSent: 0,
       });
     }
   }
@@ -1288,7 +1681,7 @@ export class Game {
     if (!gate?.state.active) return;
     gate.model.hit();
     gate.hits++;
-    if (gate.def.op === 'sub' || gate.def.op === 'div') {
+    if (gate.state.op === 'sub' || gate.state.op === 'div') {
       this.audio.hazard();
       this.burst(u, z, 0.9, 10, ['#f0141e', '#ffcf2e', '#1a1a1a'], 6, 0.22, 0.8);
       this.ringAt(u, z, 2.2, '#f0141e', 0.28);
@@ -1457,9 +1850,11 @@ export class Game {
     this.vfx.shake = Math.max(this.vfx.shake, 0.3);
   }
 
-  private onBreach(u: number, size: number, source: 'swarm' | 'flanker' | 'boulder' = 'swarm') {
+  private onBreach(u: number, size: number, source: 'swarm' | 'flanker' | 'boulder' | 'emp' | 'artillery' = 'swarm') {
     if (this.state !== 'playing') return;
     if (source === 'boulder') this.failReason = 'Boss boulder smashed your barricade.';
+    else if (source === 'artillery') this.failReason = 'Enemy artillery barrage destroyed your barricade.';
+    else if (source === 'emp') this.failReason = 'Boss ultimate surge breached your barricade.';
     else if (source === 'flanker') this.failReason = `Wave ${this.currentWave} flank runner breached your barricade.`;
     else if (size > 1) this.failReason = `Wave ${this.currentWave} heavy brute smashed your barricade.`;
     else this.failReason = `Wave ${this.currentWave} swarm breached your barricade.`;
@@ -1490,6 +1885,18 @@ export class Game {
   private hitBoss(b: Boss, damage: number, u: number, z: number, troop = 0) {
     if (b.hp <= 0 || this.state !== 'playing') return;
     let dmg = damage;
+    // L8 Captain Squid Deep-Sea Shield (4s from Ink Vortex) strongly reduces incoming hits until shattered by FIRE!
+    if (b.def.main && b.def.kind === 'squid' && this.deepShieldTime > 0) {
+      b.hurt = 0.45;
+      this.audio.knock();
+      if (this.spark >= 1) {
+        this.spark -= 1;
+        this.burst(u, z, 1.4, 2, ['#9333ea', '#54cdfa', '#ffffff'], 5, 0.2, 0.6);
+      }
+      // Let tiny chip damage pass (20%) while Deep-Sea Shield holds; player FIRE! breaks it cleanly.
+      dmg = Math.random() < 0.2 ? Math.max(1, Math.round(dmg * 0.2)) : 0;
+      if (dmg <= 0) return;
+    }
     if (b.shield > 0) {
       if (b.shieldGrace > 0) {
         b.hurt = 0.35;
@@ -1513,17 +1920,49 @@ export class Game {
         if (b.shield <= 0) this.onShieldBroken(b);
       }
     }
-    b.hp -= dmg;
-    b.hurt = 1;
-    this.audio.bossHit();
-    if (this.spark >= 1) {
-      this.spark -= 1;
-      this.burst(u, z, 0.8, 2, [...b.model.colors, ...SOLDIER_BITS], 5, 0.22, 0.8);
+    // L8 Captain Squid stagger damage cap: at most 14% max HP per tentacle-break stagger, then repelling counterattack!
+    let staggerCapped = false;
+    if (b.def.kind === 'squid' && b.stagger > 0) {
+      const cap = Math.round(b.def.hp * 0.14);
+      const room = Math.max(0, cap - b.staggerDmgTaken);
+      dmg = Math.min(dmg, room);
+      b.staggerDmgTaken += dmg;
+      if (b.staggerDmgTaken >= cap) staggerCapped = true;
     }
-    b.bar.set(Math.max(0, b.hp));
-    if (b.def.main) {
-      this.hud.setBoss(b.hp, b.def.hp);
-      this.hud.setPhase(b.phase, b.shield > 0, b.stagger);
+    if (dmg > 0) {
+      b.hp -= dmg;
+      b.hurt = 1;
+      // Accelerated Enemy ULT charge on L5-L8 when player dumps dense high-rate damage into the main boss.
+      if (b.def.main && this.levelIndex >= 4 && this.enemyUltState === 'idle' && b.stagger <= 0) {
+        this.enemyUltMeter = Math.min(1, this.enemyUltMeter + dmg / (b.def.hp * 2.2));
+      }
+      this.audio.bossHit();
+      if (this.spark >= 1) {
+        this.spark -= 1;
+        this.burst(u, z, 0.8, 2, [...b.model.colors, ...SOLDIER_BITS], 5, 0.22, 0.8);
+      }
+      b.bar.set(Math.max(0, b.hp));
+      if (b.def.main) {
+        this.hud.setBoss(b.hp, b.def.hp);
+        this.hud.setPhase(b.phase, b.shield > 0 || this.deepShieldTime > 0, b.stagger);
+      }
+    }
+    if (staggerCapped && b.hp > 0) {
+      // End stagger immediately, blast front crowd back, and accelerate counterattack!
+      b.stagger = 0;
+      b.roarIn = Math.min(b.roarIn, 0.45);
+      this.enemyUltMeter = Math.min(1, this.enemyUltMeter + 0.35);
+      this.units.each(this.units.friends, b.u, b.z, 8.5, (k, d) => {
+        this.units.knock(this.units.friends, k, b.u, b.z, 18 * (1 - d / 8.5) + 6);
+      });
+      this.ringAt(b.u, b.z, 8.5, '#ff3b30', 0.65);
+      this.burst(b.u, b.z, 2.2, 32, ['#ff5f9e', '#ffcf2e', '#ffffff'], 9.5, 0.34, 1.1);
+      this.vfx.shake = Math.max(this.vfx.shake, 0.65);
+      this.audio.roar();
+      if (b.def.main) {
+        this.hud.setPhase(b.phase, b.shield > 0 || this.deepShieldTime > 0, 0);
+        this.hud.showToast('SQUID RECOVERS!', 'Stagger cap hit — repelling shockwave!', 1.8);
+      }
     }
     if (b.def.main && b.phase === 1 && b.hp > 0 && b.hp <= b.def.hp * 0.5) this.enterPhase2(b);
     // Detach recognizable brick parts at 2/3 HP and 1/3 HP.
@@ -1595,6 +2034,7 @@ export class Game {
   private staggerBoss(b: Boss, reason: string) {
     b.stagger = 3.0;
     b.staggerCool = 6.0;
+    b.staggerDmgTaken = 0;
     b.roar = -1;
     b.attack = null;
     b.attackZone = null;
@@ -2208,10 +2648,10 @@ export class Game {
     const { lane } = this;
     const t = time.value;
     for (const g of this.gates) {
-      if (!g.state.active) continue;
+      if (!g.state.active && g.disabledTime <= 0) continue;
       g.model.group.position.set(lane.x(g.state.u, g.state.z), lane.y(g.state.z), g.state.z);
       g.model.update(dt);
-      const hazard = g.def.color === 'hazard';
+      const hazard = g.def.color === 'hazard' || g.flippedTime > 0;
       g.model.setCovered(!hazard && this.gates.some((h) => h.def.color === 'hazard' && h.state.active && h.state.z === g.state.z && Math.abs(h.state.u - g.state.u) < (h.state.w + 1.2) / 2));
     }
     for (const c of this.crates) if (c.hp > 0) c.model.update(dt, t + c.def.u);
@@ -2230,7 +2670,7 @@ export class Game {
       });
       b.bar.sprite.position.set(x, y + b.model.height * anger + 0.6, b.z);
       b.shell.group.position.set(x, y, b.z);
-      b.shell.set(b.shield > 0, t);
+      b.shell.set(b.shield > 0 || Boolean(b.def.main && b.def.kind === 'squid' && this.deepShieldTime > 0), t);
     }
     for (const g of this.giants) {
       g.model.group.position.set(lane.x(g.u, g.z), lane.y(g.z) + g.y, g.z);

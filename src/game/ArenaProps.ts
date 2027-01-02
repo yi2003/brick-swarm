@@ -280,6 +280,97 @@ export function buildBossShield(scale: number) {
   };
 }
 
+/**
+ * High-contrast ground telegraph dedicated to L5-L8 Enemy ULTs:
+ * - rect: half-lane EMP / Tentacle Slam / Shieldbreaker Wave warning box
+ * - circle: Artillery bullseye / Ink Vortex swirling ring
+ */
+export function buildEnemyUltTelegraph() {
+  const g = new Group();
+  g.visible = false;
+
+  // --- Rect warning box (unit 2x2 scaled by halfW, halfD) ---
+  const rect = new Group();
+  const rFillMat = new MeshBasicMaterial({ color: '#ff1f2d', transparent: true, opacity: 0.28, depthWrite: false });
+  const rFill = new Mesh(new PlaneGeometry(2, 2), rFillMat);
+  rFill.rotation.x = -Math.PI / 2;
+  const rBorderMat = new MeshBasicMaterial({ color: '#ff4242', transparent: true, opacity: 0.92, depthWrite: false });
+  const rTop = new Mesh(new PlaneGeometry(2, 0.1), rBorderMat);
+  rTop.rotation.x = -Math.PI / 2;
+  rTop.position.set(0, 0.02, -0.95);
+  const rBot = new Mesh(new PlaneGeometry(2, 0.1), rBorderMat);
+  rBot.rotation.x = -Math.PI / 2;
+  rBot.position.set(0, 0.02, 0.95);
+  const rLeft = new Mesh(new PlaneGeometry(0.1, 2), rBorderMat);
+  rLeft.rotation.x = -Math.PI / 2;
+  rLeft.position.set(-0.95, 0.02, 0);
+  const rRight = new Mesh(new PlaneGeometry(0.1, 2), rBorderMat);
+  rRight.rotation.x = -Math.PI / 2;
+  rRight.position.set(0.95, 0.02, 0);
+  const rProgMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.42, depthWrite: false });
+  const rProg = new Mesh(new PlaneGeometry(2, 2), rProgMat);
+  rProg.rotation.x = -Math.PI / 2;
+  rProg.position.y = 0.01;
+  rect.add(rFill, rProg, rTop, rBot, rLeft, rRight);
+  rect.visible = false;
+
+  // --- Circle warning reticle / vortex (unit radius 1.0 scaled by r) ---
+  const circ = new Group();
+  const cFillMat = new MeshBasicMaterial({ color: '#ff1f2d', transparent: true, opacity: 0.25, depthWrite: false });
+  const cFill = new Mesh(new CircleGeometry(1, 44), cFillMat);
+  cFill.rotation.x = -Math.PI / 2;
+  const cOuterMat = new MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.92, depthWrite: false });
+  const cOuter = new Mesh(new RingGeometry(0.88, 1, 48), cOuterMat);
+  cOuter.rotation.x = -Math.PI / 2;
+  cOuter.position.y = 0.02;
+  const cInnerMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.85, depthWrite: false });
+  const cInner = new Mesh(new RingGeometry(0.86, 0.98, 40), cInnerMat);
+  cInner.rotation.x = -Math.PI / 2;
+  cInner.position.y = 0.025;
+  circ.add(cFill, cOuter, cInner);
+  circ.visible = false;
+
+  g.add(rect, circ);
+  g.traverse((o) => { o.renderOrder = 7; });
+
+  return {
+    group: g,
+    showRect(x: number, y: number, z: number, halfW: number, halfD: number, progress: number, t: number, color = '#ff1f2d') {
+      g.visible = true;
+      g.position.set(x, y, z);
+      rect.visible = true;
+      circ.visible = false;
+      rect.scale.set(halfW, 1, halfD);
+      const blink = 0.78 + 0.22 * Math.sin(t * 24);
+      rFillMat.color.set(color);
+      rFillMat.opacity = (0.2 + 0.22 * progress) * blink;
+      rBorderMat.color.set(color);
+      rBorderMat.opacity = (0.75 + 0.25 * progress) * blink;
+      const p = MathUtils.clamp(progress, 0.05, 1);
+      rProg.scale.set(1, p, 1);
+      rProg.position.z = -1 + p;
+      rProgMat.opacity = 0.22 + 0.35 * progress;
+    },
+    showCircle(x: number, y: number, z: number, r: number, progress: number, t: number, color = '#ff1f2d') {
+      g.visible = true;
+      g.position.set(x, y, z);
+      rect.visible = false;
+      circ.visible = true;
+      circ.scale.set(r, 1, r);
+      const blink = 0.78 + 0.22 * Math.sin(t * 24);
+      cFillMat.color.set(color);
+      cFillMat.opacity = (0.2 + 0.25 * progress) * blink;
+      cOuterMat.color.set(color);
+      cOuterMat.opacity = (0.75 + 0.25 * progress) * blink;
+      cInner.scale.setScalar(Math.max(0.15, 1 - progress * 0.85));
+      cInnerMat.opacity = 0.55 + 0.4 * progress;
+    },
+    hide() {
+      g.visible = false;
+    },
+  };
+}
+
 export function setSwitchVisual(model: Object3D, on: boolean) {
   const lever = model.getObjectByName('lever');
   if (lever) lever.rotation.z = MathUtils.lerp(lever.rotation.z, on ? 0.55 : -0.55, 0.4);

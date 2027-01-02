@@ -26,12 +26,21 @@ export class Autopilot {
       this.pickMode(game);
     }
     if (this.ultWait <= 0 && game.ultMeter >= 1) {
-      this.ultWait = 1.2;
-      // Prefer UFO when outposts or dense packs remain; otherwise cycle useful picks.
-      if (game.towers.some((t) => t.alive)) game.setUlt('toyUfo');
-      else if (game.units.friends.n > 40) game.setUlt('rainbowRage');
-      else game.setUlt('summonGate');
-      game.fireUlt();
+      const hasShieldedEnemies = (() => {
+        const e = game.units.enemies;
+        for (let i = 0; i < e.n; i++) if (e.hp[i] > 0 && e.troop[i] === 2 && e.bounce[i] === 1) return true;
+        return false;
+      })();
+      const counterNeeded = game.deepShieldTime > 0 || game.vortexTime > 0 || hasShieldedEnemies;
+      // On L5-L8, save FIRE! briefly when Enemy ULT is almost ready so we can counter Deep Shield / Shieldbreaker Wave.
+      const shouldSave = game.levelIndex >= 4 && !counterNeeded && game.enemyUltState === 'idle' && game.enemyUltMeter >= 0.72 && game.enemyFront() < -12;
+      if (!shouldSave) {
+        this.ultWait = 1.2;
+        if (game.towers.some((t) => t.alive) || hasShieldedEnemies) game.setUlt('toyUfo');
+        else if (game.units.friends.n > 35 || game.deepShieldTime > 0) game.setUlt('rainbowRage');
+        else game.setUlt('summonGate');
+        game.fireUlt();
+      }
     }
     if (this.wait > 0) {
       this.holdFire = this.shouldHold(game, this.target);
@@ -63,7 +72,8 @@ export class Autopilot {
     }
     if (!nearest) return false;
     const g = game.gates[nearest.i];
-    const gu = game.gateU(nearest.i, 0.2);
+    const travel = Math.max(0.2, (-1.6 - g.state.z) / 7.4);
+    const gu = game.gateU(nearest.i, travel);
     return Math.abs(gu - u) <= g.state.w / 2 - 0.35;
   }
 
@@ -99,6 +109,18 @@ export class Autopilot {
     const step = 0.5;
     const seen = new Set<number>();
     for (const w of level.walls) if (Math.abs(u - w.u) < 0.55) return 0;
+    // Dodge red Enemy ULT warning zones (EMP / Tentacle Slam / Artillery).
+    if (game.enemyUltState === 'warning' && game.enemyUltZone) {
+      const ez = game.enemyUltZone;
+      if (game.enemyUltKind === 'emp' || game.enemyUltKind === 'tentacleSlam') {
+        const inDangerHalf = ez.side < 0 ? u <= 0.6 : u >= -0.6;
+        if (inDangerHalf) return 0.02;
+        worth += 8;
+      } else if (game.enemyUltKind === 'artillery') {
+        if (Math.abs(u - ez.u) < ez.r + 0.6) return 0.02;
+        worth += 6;
+      }
+    }
     // Prefer lanes with live TNT / bounce pads when the front is still distant.
     for (const p of game.props) {
       if (!p.alive || Math.abs(propU(p.def, game.clock + 1.5) - u) >= 1.2) continue;
@@ -110,11 +132,11 @@ export class Autopilot {
       else if (CROWD_CONTROL.has(p.def.kind) && ready && game.clock > 8 && front > p.def.z - 6 && game.units.enemies.n > 30) worth += 14;
       else if (p.def.kind === 'toaster' && ready && game.clock > 6) worth += 5;
     }
-    // Intercept fast flank runners closing in on the barricade bricks without abandoning early gate ramps.
+    // Intercept fast flank runners & vanguard/disruptor elites closing in on the barricade bricks.
     const e = game.units.enemies;
     for (let i = 0; i < e.n; i++) {
-      if (e.hp[i] <= 0 || e.troop[i] !== 1 || e.z[i] < -13) continue;
-      if (Math.abs(e.u[i] - u) < 1.8) worth += 10 + (e.z[i] + 13) * 1.6;
+      if (e.hp[i] <= 0 || e.troop[i] === 0 || e.z[i] < -14) continue;
+      if (Math.abs(e.u[i] - u) < 1.9) worth += (e.troop[i] === 1 ? 10 : 7) + (e.z[i] + 14) * 1.5;
     }
     // Only hunt outposts once a real swarm exists — early chase walks into red gates empty-handed.
     if (game.units.strength > 50 || game.clock > 18) {
@@ -143,7 +165,8 @@ export class Autopilot {
       game.gates.forEach((g, i) => {
         if (!g.state.active || seen.has(i) || g.state.z < z || Math.abs(game.gateU(i, t) - u) > g.state.w / 2 - 0.2) return;
         seen.add(i);
-        if (g.state.op === 'sub') worth *= Math.max(0.08, 1 - g.state.value * 0.22);
+        // Avoid gates that are flashing to flip into a red hazard!
+        if (g.flipWarnTime > 0 || g.state.op === 'sub') worth *= Math.max(0.08, 1 - g.state.value * 0.22);
         else if (g.state.op === 'div') worth /= Math.max(2.4, g.state.value + 0.5);
         else worth *= g.state.op === 'mul' ? g.state.value : g.state.value + 1;
       });

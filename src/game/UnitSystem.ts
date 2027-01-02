@@ -342,6 +342,8 @@ export class UnitSystem {
   friendSpeed = 1;
   /** Rainbow Rage clash / boss damage multiplier (applied as HP-scaled hits). */
   friendPower = 1;
+  /** L8 Ink Vortex pull strength (0..1): pulls front-line friends backward and slows their march. */
+  vortexPull = 0;
   /** Div gates count survivors so only 1/value keep marching. */
   private readonly divHits = new Int32Array(32);
 
@@ -374,6 +376,7 @@ export class UnitSystem {
     this.extraBoosts = [];
     this.friendSpeed = 1;
     this.friendPower = 1;
+    this.vortexPull = 0;
     this.divHits.fill(0);
   }
 
@@ -411,6 +414,36 @@ export class UnitSystem {
       e.ku[i] = (Math.random() - 0.5) * 12;
       e.kz[i] = 4 + Math.random() * 9;
     }
+  }
+
+  /** Spawns L5-L8 elite counter-units: shielded vanguard (troop=2, 40% front DR) or disruptor (troop=3). */
+  spawnSpecialEnemy(u: number, z: number, kind: 'vanguard' | 'disruptor', thrown = false) {
+    const e = this.enemies;
+    if (e.n >= CAPACITY) return;
+    const isVanguard = kind === 'vanguard';
+    // bounce=1 encodes an active 40% front-reduction shield on vanguard troopers.
+    const i = e.add(u, z, isVanguard ? 5 : 2, false, 0, isVanguard ? 2 : 3, 0, isVanguard ? 1 : 0);
+    e.vy[i] = thrown ? 5.5 + Math.random() * 2.5 : 3 + Math.random() * 1.5;
+    e.y[i] = 0.6;
+    if (thrown) {
+      e.ku[i] = (Math.random() - 0.5) * 8;
+      e.kz[i] = 4 + Math.random() * 6;
+    }
+  }
+
+  /** Shatters all vanguard front-reduction shields (called when the player fires FIRE! ultimate). */
+  shatterEnemyShields() {
+    const e = this.enemies;
+    let broken = 0;
+    for (let i = 0; i < e.n; i++) {
+      if (e.hp[i] <= 0 || e.troop[i] !== 2 || !e.bounce[i]) continue;
+      e.bounce[i] = 0;
+      e.hp[i] = Math.max(1, e.hp[i] - 2);
+      e.flash[i] = 1;
+      e.vy[i] = 4.5;
+      broken++;
+    }
+    return broken;
   }
 
   /** Friendlies and monsters inside a circle; the callback may change hp. */
@@ -462,9 +495,15 @@ export class UnitSystem {
     for (let i = 0; i < born; i++) {
       const u0 = f.u[i];
       const z0 = f.z[i];
-      const speed = FRIEND_SPEED * this.friendSpeed * slowAt(this.slows, u0, z0, 'friend');
+      const vortexSlow = this.vortexPull > 0 && z0 < -8 ? 0.45 : 1;
+      const speed = FRIEND_SPEED * this.friendSpeed * slowAt(this.slows, u0, z0, 'friend') * vortexSlow;
       let vu = this.enemies.pull(f, i, -1);
       let vz = -speed * Math.max(boostAt(this.level.boosts, u0, z0), boostAt(this.extraBoosts, u0, z0));
+      if (this.vortexPull > 0 && z0 < -10) {
+        // Ink Vortex drags front-line soldiers backward toward mid-lane and swirls them inward.
+        f.kz[i] = Math.max(f.kz[i], 6.5 * this.vortexPull);
+        vu += -u0 * 0.45 * this.vortexPull;
+      }
       const t = this.nearestTarget(u0, z0);
       if (t && this.enemies.seek(f, i, 3.6, this.dir)) {
         // Around a boss the crowd turns on nearby monsters first instead of letting them slip past.
@@ -516,7 +555,10 @@ export class UnitSystem {
     for (let i = 0; i < e.n; i++) {
       const u0 = e.u[i];
       const z0 = e.z[i];
-      const flanker = e.troop[i] === 1;
+      const kind = e.troop[i];
+      const flanker = kind === 1;
+      const vanguard = kind === 2;
+      const disruptor = kind === 3;
       let vu = 0;
       if (flanker) {
         // Light fast flankers hug the outer edges of the active combat corridor and sprint for the barricade.
@@ -527,7 +569,7 @@ export class UnitSystem {
           : rawEdge;
         vu = Math.max(-4.5, Math.min(4.5, (edgeU - u0) * 3));
       } else {
-        vu = this.friends.pull(e, i, 1);
+        vu = this.friends.pull(e, i, 1) * (vanguard || disruptor ? 1.55 : 1);
         if (strip && z0 < strip.z0 && z0 > strip.z1 - 9) {
           if (u0 < strip.u0) vu = Math.max(1.6, vu);
           else if (u0 > strip.u1) vu = Math.min(-1.6, vu);
@@ -537,7 +579,7 @@ export class UnitSystem {
       }
       e.vu[i] += (vu - e.vu[i]) * Math.min(1, dt * (flanker ? 7 : 4));
       e.u[i] += (e.vu[i] * 0.7 + e.ku[i]) * dt;
-      const mult = flanker ? 1.56 : e.big[i] ? 0.72 : 1;
+      const mult = flanker ? 1.56 : disruptor ? 1.28 : vanguard ? 1.16 : e.big[i] ? 0.72 : 1;
       const speed = mult * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25) * this.enemyPace * slowAt(this.slows, u0, z0, 'enemy');
       e.z[i] = Math.max(SPAWN_Z - 1.5, z0 + (speed + e.kz[i]) * dt);
       this.settle(e, i, dt, drag);
@@ -698,14 +740,24 @@ export class UnitSystem {
             let damage = Math.min(e.hp[i], Math.max(1, Math.round(f.hp[j] * this.friendPower)));
             // Bombers punch above their remaining HP while piercing.
             if (f.troop[j] === 2) damage = Math.min(e.hp[i], Math.max(damage, Math.round(2 * this.friendPower)));
+            // Shielded Vanguard (troop=2, bounce=1) takes 40% less damage from front hits until shattered by player ULT.
+            if (e.troop[i] === 2 && e.bounce[i] === 1 && this.friendPower <= 1.15) {
+              if (damage === 1) damage = Math.random() < 0.4 ? 0 : 1;
+              else damage = Math.max(1, Math.round(damage * 0.6));
+            }
             e.hp[i] -= damage;
             e.flash[i] = 0.8;
+            // Disruptor (troop=3) knocks nearby front soldiers back on contact.
+            if (e.troop[i] === 3 && f.troop[j] !== 1) {
+              f.kz[j] = Math.max(f.kz[j], 5.5);
+              f.ku[j] += (f.u[j] - e.u[i] >= 0 ? 1 : -1) * 2.5;
+            }
             if (f.pierce[j] > 0) {
               f.pierce[j]--;
               f.flash[j] = 0.9;
               if (f.hp[j] > 1) f.hp[j]--;
             } else {
-              f.hp[j] -= Math.min(f.hp[j], e.big[i] ? 2 : 1);
+              f.hp[j] -= Math.min(f.hp[j], e.big[i] || e.troop[i] === 2 ? 2 : 1);
             }
             // A wounded super brick drops back to an ordinary soldier.
             if (f.hp[j] > 0 && f.big[j] && f.hp[j] < SUPER_WORTH) {
@@ -819,6 +871,17 @@ export class UnitSystem {
           C[o] = 0.2 * s;
           C[o + 1] = 0.96 * s;
           C[o + 2] = 0.45 * s;
+        } else if (e.troop[i] === 2) {
+          // Shielded Vanguard — glowing steel-cyan when shield is up, dark slate once shattered.
+          const sh = e.bounce[i] === 1;
+          C[o] = (sh ? 0.25 : 0.42) * s;
+          C[o + 1] = (sh ? 0.82 : 0.45) * s;
+          C[o + 2] = (sh ? 1.05 : 0.56) * s;
+        } else if (e.troop[i] === 3) {
+          // Disruptor Raider — bright crimson-magenta.
+          C[o] = 0.98 * s;
+          C[o + 1] = 0.14 * s;
+          C[o + 2] = 0.62 * s;
         } else if (e.big[i] || e.shade[i] > 0.86) {
           C[o] = 0.95 * s;
           C[o + 1] = 0.17 * s;
@@ -829,7 +892,7 @@ export class UnitSystem {
           C[o + 2] = 0.36 * s;
         }
       },
-      (i) => (e.big[i] ? 2.4 : e.troop[i] === 1 ? 0.96 : 1.24),
+      (i) => (e.big[i] ? 2.4 : e.troop[i] === 2 ? 1.65 : e.troop[i] === 3 ? 1.38 : e.troop[i] === 1 ? 0.96 : 1.24),
     );
   }
 }

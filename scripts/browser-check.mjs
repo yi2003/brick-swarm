@@ -123,13 +123,19 @@ const human = (levels) => async () => {
         const reach = g.lane.halfAt(0) - 1.4;
         for (let u = -reach; u <= reach; u += 0.4) {
           let s = -Math.abs(u) * 0.12;
+          // Dodge red Enemy ULT warning zones on L5-L8.
+          if (g.enemyUltState === 'warning' && g.enemyUltZone) {
+            const ez = g.enemyUltZone;
+            if ((g.enemyUltKind === 'emp' || g.enemyUltKind === 'tentacleSlam') && (ez.side < 0 ? u <= 0.6 : u >= -0.6)) s -= 40;
+            else if (g.enemyUltKind === 'artillery' && Math.abs(u - ez.u) < ez.r + 0.6) s -= 40;
+          }
           g.gates.forEach((gate, gi) => {
             if (!gate.state.active || gate.state.z > -6 || gate.state.z < -28) return;
             const gu = g.gateU(gi, 0);
             if (Math.abs(gu - u) > gate.state.w / 2 - 0.2) return;
-            if (gate.def.color === 'blue' || gate.state.op === 'add') s += 12;
+            if (gate.flipWarnTime > 0 || gate.flippedTime > 0 || gate.def.color === 'hazard' || gate.state.op === 'sub' || gate.state.op === 'div') s -= 20;
+            else if (gate.def.color === 'blue' || gate.state.op === 'add') s += 12;
             else if (gate.state.op === 'mul' && gate.def.color !== 'hazard') s += gate.state.value * 1.8;
-            else if (gate.def.color === 'hazard' || gate.state.op === 'sub' || gate.state.op === 'div') s -= 18;
             else if (gate.def.color === 'purple') s += 2;
           });
           if (g.units.strength > 18) {
@@ -149,20 +155,31 @@ const human = (levels) => async () => {
         reactIn -= step;
         modeIn -= step;
         ultIn -= step;
+        if (g.enemyUltState === 'warning') reactIn = Math.min(reactIn, 0);
         if (reactIn <= 0) {
           target = pick();
           reactIn = 0.4 + Math.random() * 0.3;
         }
-        aim += (target - aim) * Math.min(1, step * 2.3);
+        aim += (target - aim) * Math.min(1, step * (g.enemyUltState === 'warning' ? 4.0 : 2.3));
         g.cannonU = aim;
         g.autoFire = true;
         if (modeIn <= 0) {
           modeIn = 5 + Math.random() * 4;
           g.setMode(Math.random() < 0.72 ? (Math.random() < 0.55 ? 'standard' : 'spread') : ['standard', 'spread', 'shield', 'bomber'][(Math.random() * 4) | 0]);
         }
-        if (ultIn <= 0 && g.ultMeter >= 1) {
+        let hasShieldVanguards = false;
+        for (let ei = 0; ei < g.units.enemies.n; ei++) {
+          if (g.units.enemies.troop[ei] === 2 && g.units.enemies.bounce[ei] === 1) {
+            hasShieldVanguards = true;
+            break;
+          }
+        }
+        const needCounterUlt = g.deepShieldTime > 0 || g.vortexTime > 0 || hasShieldVanguards;
+        const holdForBossUlt = g.levelIndex >= 4 && !needCounterUlt && g.enemyUltState === 'idle' && g.enemyUltMeter >= 0.7 && g.enemyFront() < -12;
+        if (g.charge >= 1 && Math.random() < 0.55) g.launchChampion();
+        if (!holdForBossUlt && (needCounterUlt || ultIn <= 0) && g.ultMeter >= 1) {
           ultIn = 4 + Math.random() * 3;
-          g.setUlt(g.towers.some((t) => t.alive) ? 'toyUfo' : Math.random() < 0.5 ? 'rainbowRage' : 'summonGate');
+          g.setUlt(g.towers.some((t) => t.alive) || hasShieldVanguards ? 'toyUfo' : (needCounterUlt || Math.random() < 0.5) ? 'rainbowRage' : 'summonGate');
           g.fireUlt();
         }
         advance(Math.round(step * 60));
@@ -182,6 +199,7 @@ const human = (levels) => async () => {
         peakE,
         peakF,
         lives: g.lives,
+        enemyUlts: g.enemyUltCount,
       };
     };
     const rows = [];
@@ -194,7 +212,10 @@ const human = (levels) => async () => {
     return rows;
   }, levels);
   for (const row of r) {
-    check(row.state === 'won' && row.hp === 0, `human-like play wins level ${row.level}`, `${row.state} @ ${row.clock}s, peakE ${row.peakE}, peakF ${row.peakF}`);
+    check(row.state === 'won' && row.hp === 0, `human-like play wins level ${row.level}`, `${row.state} @ ${row.clock}s, peakE ${row.peakE}, peakF ${row.peakF}, eUlts ${row.enemyUlts}`);
+    if (row.level === 8) {
+      check(row.clock >= 42 && row.clock <= 82 && row.enemyUlts >= 2, 'level 8 active play sees >=2 enemy ULTs in endgame pacing window', `${row.clock}s, ${row.enemyUlts} enemy ULTs`);
+    }
     // Brief front pressure is fine; "instantly flooded" means overwhelm before a real swarm forms.
     const flooded = row.overwhelmAt !== null && row.overwhelmAt < 18 && row.peakF < 40;
     check(!flooded, `human-like play is never instantly flooded on level ${row.level}`, row.overwhelmAt ? `overwhelm @ ${row.overwhelmAt}s (peakF ${row.peakF})` : 'steady');
@@ -469,7 +490,7 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'heavyHit', 'shieldBreak', 'partBreak', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'heavyHit', 'shieldBreak', 'partBreak', 'ultAlarm', 'enemyUlt', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
       for (const k of ['slam', 'boulder', 'shock']) a.telegraph(k);
       for (const m of ['standard', 'spread', 'shield', 'bomber']) a.fire(m);
       a.gate(3);
@@ -1111,6 +1132,13 @@ const parts = {
         }));
         const combat = document.querySelector('.combat').getBoundingClientRect();
         const modes = document.querySelector('.modes').getBoundingClientRect();
+        const topBox = document.querySelector('.top').getBoundingClientRect();
+        const eultEl = document.querySelector('.eult-wrap');
+        const eultBox = eultEl?.getBoundingClientRect();
+        const sideBox = document.querySelector('.side').getBoundingClientRect();
+        const toolsBox = document.querySelector('.tools').getBoundingClientRect();
+        const eultVisible = !!eultEl && !eultEl.hidden && !!eultBox && eultBox.width > 40 && eultBox.height > 4 && inside(eultBox);
+        const topClear = !overlaps(topBox, sideBox) && !overlaps(topBox, toolsBox);
         const all = [...ults, ...troops];
         let buttonOverlap = false;
         for (let i = 0; i < all.length; i++) {
@@ -1153,6 +1181,8 @@ const parts = {
           cannonOccluded,
           clearance: +clearance.toFixed(1),
           barHidden,
+          eultVisible,
+          topClear,
           combat: { left: +combat.left.toFixed(1), right: +combat.right.toFixed(1), top: +combat.top.toFixed(1), bottom: +combat.bottom.toFixed(1) },
           modes: { left: +modes.left.toFixed(1), right: +modes.right.toFixed(1), top: +modes.top.toFixed(1), bottom: +modes.bottom.toFixed(1) },
           cannonY: cannonPts.filter((_, i) => i % 9 === 4).map((pt) => +pt.y.toFixed(1)),
@@ -1167,7 +1197,143 @@ const parts = {
       check(!r.buttonOverlap && !r.rowOverlap, `portrait ${name}: ability and troop buttons do not overlap`, JSON.stringify({ buttonOverlap: r.buttonOverlap, rowOverlap: r.rowOverlap }));
       check(!r.cannonOccluded && r.clearance >= 24, `portrait ${name}: bottom controls do not occlude the cannon`, JSON.stringify({ cannonY: r.cannonY, combatTop: r.combat.top, clearance: r.clearance }));
       check(r.barHidden, `portrait ${name}: main boss 3D HP bar is hidden while top Boss HUD shows`);
+      check(r.eultVisible && r.topClear, `portrait ${name}: Enemy ULT bar is visible on L8 and top HUD clears menu/tools`, JSON.stringify({ eultVisible: r.eultVisible, topClear: r.topClear }));
     }
+  },
+
+  /**
+   * L5-L8 Enemy ULT mechanics, L8 14% stagger cap, dynamic gate flips,
+   * and lazy "2X + parked single-side" counter test (win rate <= 10%).
+   */
+  async enemyUlts() {
+    const p = await open({ width: 360, height: 800, touch: true });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      // L1-L4 hide Enemy ULT bar; L5-L8 show it.
+      g.load(3);
+      const l4Hidden = document.querySelector('.eult-wrap').hidden;
+      g.load(4);
+      const l5Shown = !document.querySelector('.eult-wrap').hidden;
+
+      // L5 EMP Sweep: 1.5s red warning, disables buff gates on player half for 3s, then restores.
+      g.load(4);
+      g.state = 'playing';
+      g.cannonU = 3.5;
+      g.enemyUltMeter = 1;
+      advance(8);
+      const empWarn = g.enemyUltState === 'warning' && g.enemyUltKind === 'emp' && document.querySelector('.eult-tag').textContent.includes('EMP');
+      for (let i = 0; i < 8; i++) g.units.friends.add(3.0, -14 - i * 0.4, 1, false, 0xffffffff);
+      advance(95); // past 1.5s warning
+      const empFired = g.enemyUltCount === 1 && g.gates.some((gt) => gt.disabledTime > 1.5 && !gt.state.active);
+      advance(60 * 3.5);
+      const empRestored = g.gates.every((gt) => gt.disabledTime === 0);
+
+      // L6 Shieldbreaker Wave: spawns 40%-DR shielded vanguards, player FIRE! shatters their shields.
+      g.load(5);
+      g.state = 'playing';
+      g.enemyUltMeter = 1;
+      advance(105);
+      const e6 = g.units.enemies;
+      let shieldedBefore = 0;
+      for (let i = 0; i < e6.n; i++) if (e6.troop[i] === 2 && e6.bounce[i] === 1) shieldedBefore++;
+      g.ultMeter = 1;
+      g.setUlt('rainbowRage');
+      g.fireUlt();
+      let shieldedAfter = 0;
+      for (let i = 0; i < e6.n; i++) if (e6.troop[i] === 2 && e6.bounce[i] === 1) shieldedAfter++;
+      const l6Ok = shieldedBefore >= 5 && shieldedAfter === 0;
+
+      // L7 Dual Artillery + Gate Flip: 2 consecutive strikes + blue gate flipped to red hazard.
+      g.load(6);
+      g.state = 'playing';
+      g.cannonU = -2.0;
+      g.enemyUltMeter = 1;
+      advance(102); // shot #1 fires + flips blue gate + queues shot #2
+      const flippedGate = g.gates.some((gt) => gt.flippedTime > 1 && gt.state.op === 'sub');
+      const shot2Queued = g.enemyUltState === 'warning' && g.enemyUltCount === 1;
+      advance(62); // shot #2 fires (0.9s later)
+      const shot2Fired = g.enemyUltCount === 2;
+
+      // L8 Captain Squid: 14% stagger cap + Ink Vortex Deep-Sea Shield broken by player FIRE!
+      g.load(7);
+      g.state = 'playing';
+      const squid = g.bosses.find((b) => b.def.main);
+      g.units.enemies.n = 0;
+      g.units.friends.n = 0;
+      squid.hp = Math.ceil(squid.def.hp * 0.67);
+      squid.open = 10;
+      for (let i = 0; i < 4; i++) g.units.friends.add(squid.u, squid.z + squid.target.r - 0.1, 2, false);
+      advance(12);
+      const hpAtStagger = squid.hp;
+      // Dump massive 600-dmg wave into staggered Squid; cap must stop damage at ~14% max HP (~263) and end stagger!
+      for (let i = 0; i < 120; i++) g.units.friends.add(squid.u + (i % 7 - 3) * 0.18, squid.z + squid.target.r - 0.2, 5, true, 0xffffffff);
+      advance(20);
+      const staggerDmg = hpAtStagger - squid.hp;
+      const maxAllowed = Math.round(squid.def.hp * 0.14) + 25;
+      const capWorked = staggerDmg <= maxAllowed && squid.stagger === 0;
+
+      // Ink Vortex at <=60% HP + player FIRE! shatters Deep-Sea Shield
+      squid.hp = Math.floor(squid.def.hp * 0.55);
+      squid.stagger = 0;
+      g.enemyUltCount = 1;
+      g.squidUltToggle = 1;
+      g.enemyUltMeter = 1;
+      advance(105);
+      const vortexActive = g.vortexTime > 1 && g.deepShieldTime > 2;
+      const hpBeforeCounter = squid.hp;
+      g.ultMeter = 1;
+      g.setUlt('rainbowRage');
+      g.fireUlt();
+      const deepShieldBroken = g.deepShieldTime === 0 && squid.hp < hpBeforeCounter;
+
+      // Lazy "2X Summon Gate + fixed single-side parked" test on L5-L8: must achieve <= 10% win rate.
+      let lazyRuns = 0;
+      let lazyWins = 0;
+      for (const lv of [4, 5, 6, 7]) {
+        for (const parkedU of [-4, -2, 2, 4]) {
+          lazyRuns++;
+          g.load(lv);
+          g.state = 'playing';
+          g.demo = false;
+          g.autoFire = true;
+          g.cannonU = parkedU;
+          g.setUlt('summonGate'); // "2X" gate spam without moving
+          advance(60 * 140, (game) => {
+            game.cannonU = parkedU;
+            if (game.ultMeter >= 1) game.fireUlt();
+            return game.state !== 'playing';
+          });
+          if (g.state === 'won') lazyWins++;
+        }
+      }
+      return {
+        l4Hidden,
+        l5Shown,
+        empWarn,
+        empFired,
+        empRestored,
+        l6Ok,
+        shieldedBefore,
+        shieldedAfter,
+        flippedGate,
+        shot2Queued,
+        shot2Fired,
+        capWorked,
+        staggerDmg,
+        maxAllowed,
+        vortexActive,
+        deepShieldBroken,
+        lazyRuns,
+        lazyWins,
+      };
+    });
+    check(r.l4Hidden && r.l5Shown, 'Enemy ULT bar hidden on L1-L4 and shown on L5-L8');
+    check(r.empWarn && r.empFired && r.empRestored, 'L5 EMP warns, locks side gates for 3s, and restores them', JSON.stringify({ w: r.empWarn, f: r.empFired, r: r.empRestored }));
+    check(r.l6Ok, 'L6 Shieldbreaker Wave spawns shielded vanguards shattered by FIRE!', `${r.shieldedBefore}->${r.shieldedAfter}`);
+    check(r.flippedGate && r.shot2Queued && r.shot2Fired, 'L7 Artillery fires 2 consecutive shots and flips a blue gate to red hazard', JSON.stringify({ flip: r.flippedGate, q2: r.shot2Queued, f2: r.shot2Fired }));
+    check(r.capWorked, 'L8 Captain Squid stagger capped at 14% max HP with recovery shockwave', `${r.staggerDmg} <= ${r.maxAllowed}`);
+    check(r.vortexActive && r.deepShieldBroken, 'L8 Ink Vortex activates pull + Deep-Sea Shield broken by player FIRE!', JSON.stringify({ v: r.vortexActive, b: r.deepShieldBroken }));
+    check(r.lazyWins / r.lazyRuns <= 0.1, 'lazy "2X + parked single-side" loses L5-L8 (win rate <= 10%)', `${r.lazyWins}/${r.lazyRuns} wins`);
   },
 };
 

@@ -228,6 +228,24 @@ export class AudioEngine {
     for (let i = 0; i < 8; i++) this.clack(0.48 * (1 - i / 9), 0.02 + i * 0.035 + Math.random() * 0.015, true);
   }
 
+  /** Urgent dual-tone warning siren when an L5-L8 Enemy ULT starts telegraphing. */
+  ultAlarm() {
+    if (!this.ready('ultAlarm', 0.35)) return;
+    this.duck(0.45, 0.35);
+    this.tone('triangle', 520, 740, 0.18, 0.24, 0, 0.01, true, 1900);
+    this.tone('triangle', 520, 740, 0.18, 0.24, 0.24, 0.01, true, 1900);
+    this.woodThud(120, 58, 0.28, 0.34, 0, true);
+  }
+
+  /** Deep-sea / EMP / artillery Enemy ULT trigger punch. */
+  enemyUlt() {
+    if (!this.ready('enemyUlt', 0.25)) return;
+    this.duck(0.22, 0.38);
+    this.woodThud(130, 34, 0.42, 0.62, 0, true);
+    this.hiss('bandpass', 1400, 260, 1.8, 0.38, 0.42, 0, true);
+    this.tone('triangle', 260, 78, 0.36, 0.24, 0.02, 0.01, true, 900);
+  }
+
   /** Three distinct boss attack telegraph cues (slam / boulder / shockwave). */
   telegraph(kind: BossAttack) {
     if (!this.ready(`telegraph_${kind}`, 0.35)) return;

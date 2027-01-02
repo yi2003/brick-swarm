@@ -38,6 +38,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 .boss-fill.staggered { background: linear-gradient(#fff28a, #ffc91f 50%, #e07a00); }
 .boss-hp { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px #4b1d23; font-variant-numeric: tabular-nums; }
 
+/* Compact L5-L8 Enemy ULT meter directly under Boss HP bar */
+.eult-wrap { margin-top: 4px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.eult-tag {
+  flex: 0 0 auto; font-size: 9px; font-weight: 900; letter-spacing: 0.04em; color: #7c2d12;
+  white-space: nowrap; max-width: 155px; overflow: hidden; text-overflow: ellipsis;
+}
+.eult-bar { flex: 1 1 auto; height: 6px; border-radius: 99px; background: #3b1922; overflow: hidden; min-width: 36px; }
+.eult-fill { height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #ff9d14, #f0332f); }
+.eult-wrap.warn .eult-tag { color: #d91c1c; animation: eult-flash .32s ease-in-out infinite alternate; }
+.eult-wrap.warn .eult-fill { background: linear-gradient(90deg, #ffcf2e, #ff1f2d); }
+.eult-wrap.active .eult-tag { color: #9333ea; }
+.eult-wrap.active .eult-fill { background: linear-gradient(90deg, #c026d3, #ff1f2d); }
+@keyframes eult-flash { to { opacity: 0.35; } }
+
 .side, .tools { position: absolute; display: flex; gap: 8px; }
 .side { left: max(12px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); }
 .tools { right: max(12px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; }
@@ -227,11 +241,13 @@ div.ready.show { animation: nudge .5s ease-in-out infinite alternate; }
 
 /* Portrait screens (e.g. 360x800 / 390x844): keep both bottom rows fully on-screen and clear of the cannon. */
 @media (max-aspect-ratio: 7/8) {
-  .side, .tools { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 78px); }
+  .boss { padding: 5px 9px 7px; }
+  .boss-bar { height: 18px; }
+  .side, .tools { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 88px); }
   .tools { flex-direction: row; align-items: center; gap: 6px; }
   .retry-top { display: none; }
   .stud { min-width: 44px; height: 34px; padding: 0 10px; font-size: 12px; }
-  .toast { top: calc(max(12px, env(safe-area-inset-top)) + 120px); max-width: min(90vw, 356px); padding: 8px 14px 10px; }
+  .toast { top: calc(max(12px, env(safe-area-inset-top)) + 130px); max-width: min(90vw, 356px); padding: 8px 14px 10px; }
   .combat {
     bottom: calc(max(8px, env(safe-area-inset-bottom)) + 42px); gap: 4px;
     width: calc(100vw - 16px); max-width: none; padding: 0 2px;
@@ -252,6 +268,6 @@ div.ready.show { animation: nudge .5s ease-in-out infinite alternate; }
   div.ready { bottom: 34%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  div.ready.show, .toast.show, .ult-fire.charged { animation: none; }
+  div.ready.show, .toast.show, .ult-fire.charged, .eult-wrap.warn .eult-tag { animation: none; }
   .card.show { transition: none; }
 }
