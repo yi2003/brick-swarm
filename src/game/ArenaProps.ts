@@ -281,92 +281,97 @@ export function buildBossShield(scale: number) {
 }
 
 /**
- * High-contrast ground telegraph dedicated to L5-L8 Enemy ULTs:
- * - rect: half-lane EMP / Tentacle Slam / Shieldbreaker Wave warning box
- * - circle: Artillery bullseye / Ink Vortex swirling ring
+ * High-contrast ground telegraph dedicated to L5-L8 Boss Leap Slam:
+ * - Landing target: red danger disc + bold red outer ring + shrinking outer-to-inner countdown ring + growing Boss shadow
+ * - Airborne moving ground shadow directly beneath the leaping Boss
  */
 export function buildEnemyUltTelegraph() {
   const g = new Group();
   g.visible = false;
 
-  // --- Rect warning box (unit 2x2 scaled by halfW, halfD) ---
-  const rect = new Group();
-  const rFillMat = new MeshBasicMaterial({ color: '#ff1f2d', transparent: true, opacity: 0.28, depthWrite: false });
-  const rFill = new Mesh(new PlaneGeometry(2, 2), rFillMat);
-  rFill.rotation.x = -Math.PI / 2;
-  const rBorderMat = new MeshBasicMaterial({ color: '#ff4242', transparent: true, opacity: 0.92, depthWrite: false });
-  const rTop = new Mesh(new PlaneGeometry(2, 0.1), rBorderMat);
-  rTop.rotation.x = -Math.PI / 2;
-  rTop.position.set(0, 0.02, -0.95);
-  const rBot = new Mesh(new PlaneGeometry(2, 0.1), rBorderMat);
-  rBot.rotation.x = -Math.PI / 2;
-  rBot.position.set(0, 0.02, 0.95);
-  const rLeft = new Mesh(new PlaneGeometry(0.1, 2), rBorderMat);
-  rLeft.rotation.x = -Math.PI / 2;
-  rLeft.position.set(-0.95, 0.02, 0);
-  const rRight = new Mesh(new PlaneGeometry(0.1, 2), rBorderMat);
-  rRight.rotation.x = -Math.PI / 2;
-  rRight.position.set(0.95, 0.02, 0);
-  const rProgMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.42, depthWrite: false });
-  const rProg = new Mesh(new PlaneGeometry(2, 2), rProgMat);
-  rProg.rotation.x = -Math.PI / 2;
-  rProg.position.y = 0.01;
-  rect.add(rFill, rProg, rTop, rBot, rLeft, rRight);
-  rect.visible = false;
+  // --- Landing zone (unit radius 1.0 scaled by r) ---
+  const target = new Group();
+  const fillMat = new MeshBasicMaterial({ color: '#ff1f2d', transparent: true, opacity: 0.25, depthWrite: false });
+  const fill = new Mesh(new CircleGeometry(1, 44), fillMat);
+  fill.rotation.x = -Math.PI / 2;
 
-  // --- Circle warning reticle / vortex (unit radius 1.0 scaled by r) ---
-  const circ = new Group();
-  const cFillMat = new MeshBasicMaterial({ color: '#ff1f2d', transparent: true, opacity: 0.25, depthWrite: false });
-  const cFill = new Mesh(new CircleGeometry(1, 44), cFillMat);
-  cFill.rotation.x = -Math.PI / 2;
-  const cOuterMat = new MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.92, depthWrite: false });
-  const cOuter = new Mesh(new RingGeometry(0.88, 1, 48), cOuterMat);
-  cOuter.rotation.x = -Math.PI / 2;
-  cOuter.position.y = 0.02;
-  const cInnerMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.85, depthWrite: false });
-  const cInner = new Mesh(new RingGeometry(0.86, 0.98, 40), cInnerMat);
-  cInner.rotation.x = -Math.PI / 2;
-  cInner.position.y = 0.025;
-  circ.add(cFill, cOuter, cInner);
-  circ.visible = false;
+  const outerMat = new MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.94, depthWrite: false });
+  const outer = new Mesh(new RingGeometry(0.87, 1.0, 48), outerMat);
+  outer.rotation.x = -Math.PI / 2;
+  outer.position.y = 0.02;
 
-  g.add(rect, circ);
+  const shrinkMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.9, depthWrite: false });
+  const shrink = new Mesh(new RingGeometry(0.86, 0.99, 44), shrinkMat);
+  shrink.rotation.x = -Math.PI / 2;
+  shrink.position.y = 0.03;
+
+  const targetShadowMat = new MeshBasicMaterial({ color: '#140c1f', transparent: true, opacity: 0.25, depthWrite: false });
+  const targetShadow = new Mesh(new CircleGeometry(1, 36), targetShadowMat);
+  targetShadow.rotation.x = -Math.PI / 2;
+  targetShadow.position.y = 0.015;
+
+  target.add(fill, targetShadow, outer, shrink);
+  target.visible = false;
+
+  // --- Moving ground shadow tracking the airborne Boss projection ---
+  const airShadowMat = new MeshBasicMaterial({ color: '#140c1f', transparent: true, opacity: 0.35, depthWrite: false });
+  const airShadow = new Mesh(new CircleGeometry(1, 32), airShadowMat);
+  airShadow.rotation.x = -Math.PI / 2;
+  airShadow.visible = false;
+
+  g.add(target, airShadow);
   g.traverse((o) => { o.renderOrder = 7; });
 
   return {
     group: g,
-    showRect(x: number, y: number, z: number, halfW: number, halfD: number, progress: number, t: number, color = '#ff1f2d') {
+    showLeap(
+      landX: number,
+      landY: number,
+      landZ: number,
+      r: number,
+      progress: number,
+      t: number,
+      bossX: number,
+      bossFloorY: number,
+      bossZ: number,
+      bossHeight: number,
+    ) {
       g.visible = true;
-      g.position.set(x, y, z);
-      rect.visible = true;
-      circ.visible = false;
-      rect.scale.set(halfW, 1, halfD);
-      const blink = 0.78 + 0.22 * Math.sin(t * 24);
-      rFillMat.color.set(color);
-      rFillMat.opacity = (0.2 + 0.22 * progress) * blink;
-      rBorderMat.color.set(color);
-      rBorderMat.opacity = (0.75 + 0.25 * progress) * blink;
-      const p = MathUtils.clamp(progress, 0.05, 1);
-      rProg.scale.set(1, p, 1);
-      rProg.position.z = -1 + p;
-      rProgMat.opacity = 0.22 + 0.35 * progress;
+      target.visible = true;
+      target.position.set(landX, landY, landZ);
+      target.scale.set(r, 1, r);
+
+      const p = MathUtils.clamp(progress, 0, 1);
+      const blink = 0.8 + 0.2 * Math.sin(t * 24);
+      fillMat.opacity = (0.2 + 0.26 * p) * blink;
+      outerMat.opacity = (0.78 + 0.22 * p) * blink;
+      // Outer-to-inner shrinking countdown ring
+      shrink.scale.setScalar(Math.max(0.1, 1 - p * 0.9));
+      shrinkMat.opacity = 0.65 + 0.35 * p;
+      // Growing dark Boss shadow inside the landing zone
+      targetShadow.scale.setScalar(0.18 + 0.72 * p);
+      targetShadowMat.opacity = 0.14 + 0.44 * p;
+
+      // Moving projection shadow under the leaping Boss
+      airShadow.visible = true;
+      airShadow.position.set(bossX, bossFloorY, bossZ);
+      const airScale = Math.max(1.1, r * (0.85 - Math.min(0.45, bossHeight * 0.032)));
+      airShadow.scale.set(airScale, 1, airScale);
+      airShadowMat.opacity = Math.max(0.18, 0.48 - bossHeight * 0.02);
     },
-    showCircle(x: number, y: number, z: number, r: number, progress: number, t: number, color = '#ff1f2d') {
+    showShadowOnly(bossX: number, bossFloorY: number, bossZ: number, r: number, bossHeight: number) {
       g.visible = true;
-      g.position.set(x, y, z);
-      rect.visible = false;
-      circ.visible = true;
-      circ.scale.set(r, 1, r);
-      const blink = 0.78 + 0.22 * Math.sin(t * 24);
-      cFillMat.color.set(color);
-      cFillMat.opacity = (0.2 + 0.25 * progress) * blink;
-      cOuterMat.color.set(color);
-      cOuterMat.opacity = (0.75 + 0.25 * progress) * blink;
-      cInner.scale.setScalar(Math.max(0.15, 1 - progress * 0.85));
-      cInnerMat.opacity = 0.55 + 0.4 * progress;
+      target.visible = false;
+      airShadow.visible = true;
+      airShadow.position.set(bossX, bossFloorY, bossZ);
+      const airScale = Math.max(1.1, r * (0.85 - Math.min(0.45, bossHeight * 0.032)));
+      airShadow.scale.set(airScale, 1, airScale);
+      airShadowMat.opacity = Math.max(0.18, 0.48 - bossHeight * 0.02);
     },
     hide() {
       g.visible = false;
+      target.visible = false;
+      airShadow.visible = false;
     },
   };
 }

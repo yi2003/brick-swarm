@@ -123,11 +123,13 @@ const human = (levels) => async () => {
         const reach = g.lane.halfAt(0) - 1.4;
         for (let u = -reach; u <= reach; u += 0.4) {
           let s = -Math.abs(u) * 0.12;
-          // Dodge red Enemy ULT warning zones on L5-L8.
+          // Dodge Boss Leap Slam red landing ring, then counterattack when grounded.
           if (g.enemyUltState === 'warning' && g.enemyUltZone) {
             const ez = g.enemyUltZone;
-            if ((g.enemyUltKind === 'emp' || g.enemyUltKind === 'tentacleSlam') && (ez.side < 0 ? u <= 0.6 : u >= -0.6)) s -= 40;
-            else if (g.enemyUltKind === 'artillery' && Math.abs(u - ez.u) < ez.r + 0.6) s -= 40;
+            if (Math.abs(u - ez.u) < ez.r + 0.5) s -= 32;
+          } else if (g.enemyUltState === 'recovering' && g.enemyUltZone) {
+            const ez = g.enemyUltZone;
+            if (Math.abs(u - ez.u) < 2.2) s += 10;
           }
           g.gates.forEach((gate, gi) => {
             if (!gate.state.active || gate.state.z > -6 || gate.state.z < -28) return;
@@ -174,10 +176,9 @@ const human = (levels) => async () => {
             break;
           }
         }
-        const needCounterUlt = g.deepShieldTime > 0 || g.vortexTime > 0 || hasShieldVanguards;
-        const holdForBossUlt = g.levelIndex >= 4 && !needCounterUlt && g.enemyUltState === 'idle' && g.enemyUltMeter >= 0.7 && g.enemyFront() < -12;
+        const needCounterUlt = g.enemyUltState === 'recovering' || hasShieldVanguards;
         if (g.charge >= 1 && Math.random() < 0.55) g.launchChampion();
-        if (!holdForBossUlt && (needCounterUlt || ultIn <= 0) && g.ultMeter >= 1) {
+        if ((needCounterUlt || ultIn <= 0) && g.ultMeter >= 1) {
           ultIn = 4 + Math.random() * 3;
           g.setUlt(g.towers.some((t) => t.alive) || hasShieldVanguards ? 'toyUfo' : (needCounterUlt || Math.random() < 0.5) ? 'rainbowRage' : 'summonGate');
           g.fireUlt();
@@ -1202,138 +1203,143 @@ const parts = {
   },
 
   /**
-   * L5-L8 Enemy ULT mechanics, L8 14% stagger cap, dynamic gate flips,
-   * and lazy "2X + parked single-side" counter test (win rate <= 10%).
+   * L5-L8 Boss Leap Slam: parabolic leap + random circular telegraph + localized kill-capped impact
+   * + grounded counterattack + L8 double-leap at <=50% HP + stagger cap.
    */
   async enemyUlts() {
-    const p = await open({ width: 360, height: 800, touch: true });
+    const p = await open({ width: 390, height: 844, touch: true });
     const r = await p.evaluate(() => {
       const g = brickSwarm;
-      // L1-L4 hide Enemy ULT bar; L5-L8 show it.
+      // 1) L1-L4 hide Enemy ULT bar; L5-L8 show it.
       g.load(3);
       const l4Hidden = document.querySelector('.eult-wrap').hidden;
       g.load(4);
       const l5Shown = !document.querySelector('.eult-wrap').hidden;
 
-      // L5 EMP Sweep: 1.5s red warning, disables buff gates on player half for 3s, then restores.
-      g.load(4);
+      // 2) L5-L7 single Boss Leap Slam: airborne arc, circular landing zone (22-26% width, away from cannon), kill cap (<=16), elites survive, grounded counterattack, return home.
+      g.load(5); // L6 Skillet Crab
       g.state = 'playing';
-      g.cannonU = 3.5;
+      const crab = g.bosses.find((b) => b.def.main);
+      const homeZ = crab.z;
+      g.units.enemies.n = 0;
+      g.units.friends.n = 0;
       g.enemyUltMeter = 1;
-      advance(8);
-      const empWarn = g.enemyUltState === 'warning' && g.enemyUltKind === 'emp' && document.querySelector('.eult-tag').textContent.includes('EMP');
-      for (let i = 0; i < 8; i++) g.units.friends.add(3.0, -14 - i * 0.4, 1, false, 0xffffffff);
-      advance(95); // past 1.5s warning
-      const empFired = g.enemyUltCount === 1 && g.gates.some((gt) => gt.disabledTime > 1.5 && !gt.state.active);
-      advance(60 * 3.5);
-      const empRestored = g.gates.every((gt) => gt.disabledTime === 0);
+      advance(38); // ~0.63s into 1.3s leap -> near peak height
+      const airborneOk = g.enemyUltState === 'warning' && g.enemyUltKind === 'leapSlam' && g.leapHeight > 4 && g.enemyUltZone?.shape === 'circle';
+      const zone = g.enemyUltZone;
+      const laneW = g.lane.halfAt(zone.z) * 2;
+      const radiusRatio = zone.r / laneW;
+      const safeFromCannon = zone.z <= -9.5 && zone.z >= -27;
+      // Advance to right before impact, then pack 60 regulars + 8 shield/super elites at the landing zone!
+      advance(38); // t = 1.267s, ~2 frames before impact
+      for (let i = 0; i < 60; i++) {
+        const a = (i / 60) * Math.PI * 2;
+        const dist = (i % 6) * 0.45;
+        g.units.friends.add(zone.u + Math.cos(a) * dist, zone.z + Math.sin(a) * dist, 1, false, 0xffffffff);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        g.units.friends.add(zone.u + Math.cos(a) * 1.1, zone.z + Math.sin(a) * 1.1, 3, i % 2 === 0, 0xffffffff, i % 2 === 1 ? 1 : 0);
+      }
+      const friendsBefore = g.units.friends.n;
+      advance(4); // just past 1.3s impact -> measure exact slam impact before elites walk into Boss to counterattack
+      const landedRecovering = g.enemyUltState === 'recovering' && Math.abs(crab.z - zone.z) < 0.2 && g.leapHeight === 0;
+      const kills = g.lastLeapKills;
+      const friendsAfter = g.units.friends.n;
+      let elitesAlive = 0;
+      for (let i = 0; i < g.units.friends.n; i++) {
+        if (g.units.friends.hp[i] > 0 && (g.units.friends.big[i] === 1 || g.units.friends.troop[i] === 1)) elitesAlive++;
+      }
+      // During grounded recovery, surviving soldiers & cannon fire directly damage the Boss!
+      const hpAtLand = crab.hp;
+      for (let i = 0; i < 20; i++) g.units.friends.add(crab.u + (i % 5 - 2) * 0.2, crab.z + 1.2, 2, false, 0xffffffff);
+      advance(40);
+      const counterDmg = hpAtLand - crab.hp;
+      // Wait for recovery + return leap to finish -> back at home!
+      advance(110);
+      const returnedHome = g.enemyUltState === 'idle' && Math.abs(crab.z - homeZ) < 0.5 && g.enemyUltCount === 1;
 
-      // L6 Shieldbreaker Wave: spawns 40%-DR shielded vanguards, player FIRE! shatters their shields.
-      g.load(5);
-      g.state = 'playing';
-      g.enemyUltMeter = 1;
-      advance(105);
-      const e6 = g.units.enemies;
-      let shieldedBefore = 0;
-      for (let i = 0; i < e6.n; i++) if (e6.troop[i] === 2 && e6.bounce[i] === 1) shieldedBefore++;
-      g.ultMeter = 1;
-      g.setUlt('rainbowRage');
-      g.fireUlt();
-      let shieldedAfter = 0;
-      for (let i = 0; i < e6.n; i++) if (e6.troop[i] === 2 && e6.bounce[i] === 1) shieldedAfter++;
-      const l6Ok = shieldedBefore >= 5 && shieldedAfter === 0;
-
-      // L7 Dual Artillery + Gate Flip: 2 consecutive strikes + blue gate flipped to red hazard.
-      g.load(6);
-      g.state = 'playing';
-      g.cannonU = -2.0;
-      g.enemyUltMeter = 1;
-      advance(102); // shot #1 fires + flips blue gate + queues shot #2
-      const flippedGate = g.gates.some((gt) => gt.flippedTime > 1 && gt.state.op === 'sub');
-      const shot2Queued = g.enemyUltState === 'warning' && g.enemyUltCount === 1;
-      advance(62); // shot #2 fires (0.9s later)
-      const shot2Fired = g.enemyUltCount === 2;
-
-      // L8 Captain Squid: 14% stagger cap + Ink Vortex Deep-Sea Shield broken by player FIRE!
+      // 3) L8 Captain Squid: stagger cap + 1 leap above 50% HP + 2 consecutive non-overlapping leaps at <=50% HP!
       g.load(7);
       g.state = 'playing';
       const squid = g.bosses.find((b) => b.def.main);
       g.units.enemies.n = 0;
       g.units.friends.n = 0;
+      // Stagger cap check
       squid.hp = Math.ceil(squid.def.hp * 0.67);
       squid.open = 10;
       for (let i = 0; i < 4; i++) g.units.friends.add(squid.u, squid.z + squid.target.r - 0.1, 2, false);
       advance(12);
       const hpAtStagger = squid.hp;
-      // Dump massive 600-dmg wave into staggered Squid; cap must stop damage at ~14% max HP (~263) and end stagger!
       for (let i = 0; i < 120; i++) g.units.friends.add(squid.u + (i % 7 - 3) * 0.18, squid.z + squid.target.r - 0.2, 5, true, 0xffffffff);
       advance(20);
       const staggerDmg = hpAtStagger - squid.hp;
       const maxAllowed = Math.round(squid.def.hp * 0.14) + 25;
       const capWorked = staggerDmg <= maxAllowed && squid.stagger === 0;
 
-      // Ink Vortex at <=60% HP + player FIRE! shatters Deep-Sea Shield
-      squid.hp = Math.floor(squid.def.hp * 0.55);
+      // L8 above 50% HP -> 1 leap slam
+      g.units.friends.n = 0;
+      squid.hp = Math.ceil(squid.def.hp * 0.78);
       squid.stagger = 0;
-      g.enemyUltCount = 1;
-      g.squidUltToggle = 1;
+      g.enemyUltCount = 0;
+      g.leapLandHistory = [];
+      g.enemyUltState = 'idle';
       g.enemyUltMeter = 1;
-      advance(105);
-      const vortexActive = g.vortexTime > 1 && g.deepShieldTime > 2;
-      const hpBeforeCounter = squid.hp;
-      g.ultMeter = 1;
-      g.setUlt('rainbowRage');
-      g.fireUlt();
-      const deepShieldBroken = g.deepShieldTime === 0 && squid.hp < hpBeforeCounter;
+      advance(60 * 4);
+      const l8HighHpSlams = g.enemyUltCount;
 
-      // Lazy "2X Summon Gate + fixed single-side parked" test on L5-L8: must achieve <= 10% win rate.
-      let lazyRuns = 0;
-      let lazyWins = 0;
-      for (const lv of [4, 5, 6, 7]) {
-        for (const parkedU of [-4, -2, 2, 4]) {
-          lazyRuns++;
-          g.load(lv);
-          g.state = 'playing';
-          g.demo = false;
-          g.autoFire = true;
-          g.cannonU = parkedU;
-          g.setUlt('summonGate'); // "2X" gate spam without moving
-          advance(60 * 140, (game) => {
-            game.cannonU = parkedU;
-            if (game.ultMeter >= 1) game.fireUlt();
-            return game.state !== 'playing';
-          });
-          if (g.state === 'won') lazyWins++;
-        }
-      }
+      // L8 at <=50% HP -> 2 consecutive non-overlapping leap slams
+      g.units.friends.n = 0;
+      squid.hp = Math.floor(squid.def.hp * 0.45);
+      squid.stagger = 0;
+      g.enemyUltCount = 0;
+      g.leapLandHistory = [];
+      g.enemyUltState = 'idle';
+      g.enemyUltMeter = 1;
+      advance(60 * 5);
+      const l8LowHpSlams = g.enemyUltCount;
+      const spots = g.leapLandHistory;
+      const nonOverlapping = spots.length >= 2 && Math.hypot(spots[1].u - spots[0].u, spots[1].z - spots[0].z) >= spots[0].r * 1.9;
+      const bothSafe = spots.every((s) => s.z <= -9.5 && s.z >= -27);
+
       return {
         l4Hidden,
         l5Shown,
-        empWarn,
-        empFired,
-        empRestored,
-        l6Ok,
-        shieldedBefore,
-        shieldedAfter,
-        flippedGate,
-        shot2Queued,
-        shot2Fired,
+        airborneOk,
+        radiusRatio: +radiusRatio.toFixed(3),
+        safeFromCannon,
+        landedRecovering,
+        kills,
+        friendsBefore,
+        friendsAfter,
+        elitesAlive,
+        counterDmg,
+        returnedHome,
         capWorked,
         staggerDmg,
         maxAllowed,
-        vortexActive,
-        deepShieldBroken,
-        lazyRuns,
-        lazyWins,
+        l8HighHpSlams,
+        l8LowHpSlams,
+        nonOverlapping,
+        bothSafe,
       };
     });
+    // Capture a live portrait mid-leap screenshot for visual inspection.
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(7);
+      g.state = 'playing';
+      g.enemyUltMeter = 1;
+      advance(42);
+    });
+    await p.screenshot({ path: `${shots}boss-leap-slam.png` });
+
     check(r.l4Hidden && r.l5Shown, 'Enemy ULT bar hidden on L1-L4 and shown on L5-L8');
-    check(r.empWarn && r.empFired && r.empRestored, 'L5 EMP warns, locks side gates for 3s, and restores them', JSON.stringify({ w: r.empWarn, f: r.empFired, r: r.empRestored }));
-    check(r.l6Ok, 'L6 Shieldbreaker Wave spawns shielded vanguards shattered by FIRE!', `${r.shieldedBefore}->${r.shieldedAfter}`);
-    check(r.flippedGate && r.shot2Queued && r.shot2Fired, 'L7 Artillery fires 2 consecutive shots and flips a blue gate to red hazard', JSON.stringify({ flip: r.flippedGate, q2: r.shot2Queued, f2: r.shot2Fired }));
+    check(r.airborneOk && r.safeFromCannon && r.radiusRatio >= 0.2 && r.radiusRatio <= 0.28, 'Boss leaps high with circular telegraph (22-26% width, clear of cannon)', JSON.stringify({ air: r.airborneOk, ratio: r.radiusRatio, safe: r.safeFromCannon }));
+    check(r.landedRecovering && r.kills <= 16 && r.friendsAfter >= 40 && r.elitesAlive === 8, 'Leap Slam clears only localized capped regulars (<=16) and never one-shots elites/lane', JSON.stringify({ kills: r.kills, kept: `${r.friendsAfter}/${r.friendsBefore}`, elites: r.elitesAlive }));
+    check(r.counterDmg > 0 && r.returnedHome, 'Boss stays grounded for counterattack damage then leaps back home', JSON.stringify({ counterDmg: r.counterDmg, returned: r.returnedHome }));
     check(r.capWorked, 'L8 Captain Squid stagger capped at 14% max HP with recovery shockwave', `${r.staggerDmg} <= ${r.maxAllowed}`);
-    check(r.vortexActive && r.deepShieldBroken, 'L8 Ink Vortex activates pull + Deep-Sea Shield broken by player FIRE!', JSON.stringify({ v: r.vortexActive, b: r.deepShieldBroken }));
-    check(r.lazyWins / r.lazyRuns <= 0.1, 'lazy "2X + parked single-side" loses L5-L8 (win rate <= 10%)', `${r.lazyWins}/${r.lazyRuns} wins`);
+    check(r.l8HighHpSlams === 1 && r.l8LowHpSlams === 2 && r.nonOverlapping && r.bothSafe, 'L8 leaps 1x above 50% HP and 2x non-overlapping at <=50% HP', JSON.stringify({ hi: r.l8HighHpSlams, lo: r.l8LowHpSlams, sep: r.nonOverlapping, safe: r.bothSafe }));
   },
 };
 

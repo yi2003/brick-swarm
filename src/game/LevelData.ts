@@ -384,7 +384,7 @@ export const LEVELS: LevelDef[] = [
       { kind: 'syrup', u: 0, z: -23, r: 2.9 },
     ],
     towers: [{ u: 3.4, z: -32, hp: 95, reinforce: 8, every: 8.5, scale: 0.9 }],
-    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1320, melt: 31, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 8.2 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 68 }],
+    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1240, melt: 33, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 8.2 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 68 }],
     waves: [
       { at: 3.5, n: 16, over: 6 },
       { at: 12, n: 60, over: 8, brutes: 2, flankers: 4, vanguards: 2 },

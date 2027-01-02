@@ -31,13 +31,11 @@ export class Autopilot {
         for (let i = 0; i < e.n; i++) if (e.hp[i] > 0 && e.troop[i] === 2 && e.bounce[i] === 1) return true;
         return false;
       })();
-      const counterNeeded = game.deepShieldTime > 0 || game.vortexTime > 0 || hasShieldedEnemies;
-      // On L5-L8, save FIRE! briefly when Enemy ULT is almost ready so we can counter Deep Shield / Shieldbreaker Wave.
-      const shouldSave = game.levelIndex >= 4 && !counterNeeded && game.enemyUltState === 'idle' && game.enemyUltMeter >= 0.72 && game.enemyFront() < -12;
-      if (!shouldSave) {
+      const counterNeeded = hasShieldedEnemies || game.enemyUltState === 'recovering';
+      if (counterNeeded || game.enemyUltState !== 'warning') {
         this.ultWait = 1.2;
         if (game.towers.some((t) => t.alive) || hasShieldedEnemies) game.setUlt('toyUfo');
-        else if (game.units.friends.n > 35 || game.deepShieldTime > 0) game.setUlt('rainbowRage');
+        else if (game.units.friends.n > 35 || game.enemyUltState === 'recovering') game.setUlt('rainbowRage');
         else game.setUlt('summonGate');
         game.fireUlt();
       }
@@ -109,17 +107,18 @@ export class Autopilot {
     const step = 0.5;
     const seen = new Set<number>();
     for (const w of level.walls) if (Math.abs(u - w.u) < 0.55) return 0;
-    // Dodge red Enemy ULT warning zones (EMP / Tentacle Slam / Artillery).
+    // Dodge Boss Leap Slam red landing circle when close, then focus-fire the Boss during its grounded counterattack window!
     if (game.enemyUltState === 'warning' && game.enemyUltZone) {
       const ez = game.enemyUltZone;
-      if (game.enemyUltKind === 'emp' || game.enemyUltKind === 'tentacleSlam') {
-        const inDangerHalf = ez.side < 0 ? u <= 0.6 : u >= -0.6;
-        if (inDangerHalf) return 0.02;
-        worth += 8;
-      } else if (game.enemyUltKind === 'artillery') {
-        if (Math.abs(u - ez.u) < ez.r + 0.6) return 0.02;
-        worth += 6;
+      if (Math.abs(u - ez.u) < ez.r + 0.4) {
+        if (ez.z > -16) return 0.15;
+        worth *= 0.45;
+      } else {
+        worth += 4;
       }
+    } else if (game.enemyUltState === 'recovering' && game.enemyUltZone) {
+      const ez = game.enemyUltZone;
+      if (Math.abs(u - ez.u) < 2.2) worth += 9;
     }
     // Prefer lanes with live TNT / bounce pads when the front is still distant.
     for (const p of game.props) {

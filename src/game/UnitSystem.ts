@@ -342,8 +342,6 @@ export class UnitSystem {
   friendSpeed = 1;
   /** Rainbow Rage clash / boss damage multiplier (applied as HP-scaled hits). */
   friendPower = 1;
-  /** L8 Ink Vortex pull strength (0..1): pulls front-line friends backward and slows their march. */
-  vortexPull = 0;
   /** Div gates count survivors so only 1/value keep marching. */
   private readonly divHits = new Int32Array(32);
 
@@ -376,7 +374,6 @@ export class UnitSystem {
     this.extraBoosts = [];
     this.friendSpeed = 1;
     this.friendPower = 1;
-    this.vortexPull = 0;
     this.divHits.fill(0);
   }
 
@@ -495,15 +492,9 @@ export class UnitSystem {
     for (let i = 0; i < born; i++) {
       const u0 = f.u[i];
       const z0 = f.z[i];
-      const vortexSlow = this.vortexPull > 0 && z0 < -8 ? 0.45 : 1;
-      const speed = FRIEND_SPEED * this.friendSpeed * slowAt(this.slows, u0, z0, 'friend') * vortexSlow;
+      const speed = FRIEND_SPEED * this.friendSpeed * slowAt(this.slows, u0, z0, 'friend');
       let vu = this.enemies.pull(f, i, -1);
       let vz = -speed * Math.max(boostAt(this.level.boosts, u0, z0), boostAt(this.extraBoosts, u0, z0));
-      if (this.vortexPull > 0 && z0 < -10) {
-        // Ink Vortex drags front-line soldiers backward toward mid-lane and swirls them inward.
-        f.kz[i] = Math.max(f.kz[i], 6.5 * this.vortexPull);
-        vu += -u0 * 0.45 * this.vortexPull;
-      }
       const t = this.nearestTarget(u0, z0);
       if (t && this.enemies.seek(f, i, 3.6, this.dir)) {
         // Around a boss the crowd turns on nearby monsters first instead of letting them slip past.
