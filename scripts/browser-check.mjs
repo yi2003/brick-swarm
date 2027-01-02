@@ -832,7 +832,11 @@ const parts = {
       const rToast = rect('.toast');
       const rCombat = rect('.combat');
       const rModes = rect('.modes');
-      const uiClean = !overlaps(rToast, rTop) && !overlaps(rToast, rSide) && !overlaps(rToast, rTools) && !overlaps(rCombat, rModes) && rToast.right <= innerWidth && rToast.left >= 0;
+      const pad = 1;
+      const inside = (r) => r.left >= -pad && r.right <= innerWidth + pad && r.top >= -pad && r.bottom <= innerHeight + pad;
+      const buttons = [...document.querySelectorAll('.ult-pick, .ult-fire, .mode:not([hidden])')].map((el) => el.getBoundingClientRect());
+      const buttonsFit = buttons.length >= 5 && buttons.every(inside);
+      const uiClean = !overlaps(rToast, rTop) && !overlaps(rToast, rSide) && !overlaps(rToast, rTools) && !overlaps(rCombat, rModes) && rToast.right <= innerWidth && rToast.left >= 0 && buttonsFit && inside(rCombat) && inside(rModes);
 
       // 5) Lose card has real cause & NO Space/R prompt
       g.lives = 1;
@@ -1060,6 +1064,85 @@ const parts = {
    */
   human: human([1, 2, 3, 4, 5]),
   humanLate: human([6, 7, 8]),
+
+  /**
+   * Narrow portrait HUD: ability + troop rows must fit inside 360×800 and 390×844,
+   * with no button overlap and no occlusion of the player's cannon drag band.
+   * Also asserts the redundant main-boss 3D HP bar is hidden while the top Boss card shows.
+   */
+  async portraitHud() {
+    const sizes = [
+      ['phone-360', 360, 800],
+      ['phone-390', 390, 844],
+    ];
+    for (const [name, width, height] of sizes) {
+      const p = await open({ width, height, touch: true, query: 'level=8' });
+      const r = await p.evaluate(() => {
+        const g = brickSwarm;
+        g.load(7);
+        g.state = 'playing';
+        // Unlock all troop modes so all 4 buttons are measurable.
+        g.hud.setUnlockedModes(['standard', 'spread', 'shield', 'bomber']);
+        advance(4);
+        const pad = 1;
+        const inside = (box) => box.left >= -pad && box.right <= innerWidth + pad && box.top >= -pad && box.bottom <= innerHeight + pad;
+        const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+        const contains = (box, x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+        const ults = [...document.querySelectorAll('.ult-pick, .ult-fire')].map((el) => ({
+          label: el.textContent?.trim() || el.className,
+          box: el.getBoundingClientRect(),
+        }));
+        const troops = [...document.querySelectorAll('.mode:not([hidden])')].map((el) => ({
+          label: el.textContent?.trim() || el.className,
+          box: el.getBoundingClientRect(),
+        }));
+        const combat = document.querySelector('.combat').getBoundingClientRect();
+        const modes = document.querySelector('.modes').getBoundingClientRect();
+        const all = [...ults, ...troops];
+        let buttonOverlap = false;
+        for (let i = 0; i < all.length; i++) {
+          for (let j = i + 1; j < all.length; j++) {
+            if (overlaps(all[i].box, all[j].box)) buttonOverlap = true;
+          }
+        }
+        // Sample the cannon body, charge ring and nearby drag band across height/depth/width.
+        const cannonPts = [];
+        for (const y of [-0.15, 0.4, 1.1, 1.9]) {
+          for (const du of [-1.4, 0, 1.4]) {
+            for (const z of [-0.8, 0, 0.7]) cannonPts.push(g.project(g.cannonU + du, y, z));
+          }
+        }
+        const cannonOccluded = cannonPts.some((pt) => contains(combat, pt.x, pt.y) || contains(modes, pt.x, pt.y));
+        const lowestCannon = Math.max(...cannonPts.map((pt) => pt.y));
+        const clearance = combat.top - lowestCannon;
+        const main = g.bosses.find((b) => b.def.main);
+        const barHidden = !!main && main.bar.sprite.visible === false;
+        g.hud.showHint(false);
+        advance(1);
+        return {
+          ultCount: ults.length,
+          troopCount: troops.length,
+          ultsFit: ults.every((u) => inside(u.box)),
+          troopsFit: troops.every((t) => inside(t.box)),
+          rowsFit: inside(combat) && inside(modes),
+          buttonOverlap,
+          rowOverlap: overlaps(combat, modes),
+          cannonOccluded,
+          clearance: +clearance.toFixed(1),
+          barHidden,
+          combat: { left: +combat.left.toFixed(1), right: +combat.right.toFixed(1), top: +combat.top.toFixed(1), bottom: +combat.bottom.toFixed(1) },
+          modes: { left: +modes.left.toFixed(1), right: +modes.right.toFixed(1), top: +modes.top.toFixed(1), bottom: +modes.bottom.toFixed(1) },
+          cannonY: cannonPts.filter((_, i) => i % 9 === 4).map((pt) => +pt.y.toFixed(1)),
+        };
+      });
+      await p.screenshot({ path: `${shots}portrait-hud-l8-${name}.png` });
+      check(r.ultCount === 4 && r.troopCount === 4, `portrait ${name}: all 4 ability + 4 troop buttons present`, JSON.stringify({ ults: r.ultCount, troops: r.troopCount }));
+      check(r.ultsFit && r.troopsFit && r.rowsFit, `portrait ${name}: ability/troop buttons stay inside the viewport`, JSON.stringify({ combat: r.combat, modes: r.modes }));
+      check(!r.buttonOverlap && !r.rowOverlap, `portrait ${name}: ability and troop buttons do not overlap`, JSON.stringify({ buttonOverlap: r.buttonOverlap, rowOverlap: r.rowOverlap }));
+      check(!r.cannonOccluded && r.clearance >= 24, `portrait ${name}: bottom controls do not occlude the cannon`, JSON.stringify({ cannonY: r.cannonY, combatTop: r.combat.top, clearance: r.clearance }));
+      check(r.barHidden, `portrait ${name}: main boss 3D HP bar is hidden while top Boss HUD shows`);
+    }
+  },
 };
 
 const only = process.argv.slice(2);

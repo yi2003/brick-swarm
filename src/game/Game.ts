@@ -542,6 +542,7 @@ export class Game {
     this.hud.showReady(false);
     this.hud.showHint(this.state === 'ready');
     this.hud.setAuto(this.autoFire || this.demo);
+    this.syncBossBars();
 
     this.resize();
     this.pose(0);
@@ -605,14 +606,17 @@ export class Game {
     const points: Vector3[] = [];
     for (let z = 2.6; z >= SPAWN_Z; z -= 2) for (const s of [-1, 1]) points.push(new Vector3(lane.x(s * (lane.halfAt(z) + 0.5), z), lane.y(z), z));
     points.push(new Vector3(0, 4.4, SPAWN_Z - 5));
-    // Leave room for the bar that floats over the boss's head.
+    // Leave room for the bar that floats over the boss's head (side bosses / clean recordings).
     for (const b of this.bosses) for (const s of b.def.sway ? [-1, 1] : [0]) points.push(new Vector3(lane.x(b.def.u + s * (b.def.sway?.amp ?? 0), b.z), lane.y(b.z) + b.model.height + 1.7, b.z));
     const inverse = camera.quaternion.clone().invert();
     for (const p of points) p.applyQuaternion(inverse);
 
     const t = Math.tan(MathUtils.degToRad(camera.fov / 2));
-    const top = t * (1 - 156 / innerHeight);
-    const bottom = t * 0.95;
+    const topHudPx = 156;
+    // Portrait: troop + ultimate rows (~90px) plus a clear drag band so buttons never cover the cannon.
+    const bottomHudPx = aspect <= 7 / 8 ? 196 : Math.max(40, Math.round(innerHeight * 0.05));
+    const top = t * (1 - topHudPx / innerHeight);
+    const bottom = t * (1 - bottomHudPx / innerHeight);
     const side = t * aspect * 0.97;
     const cx = (Math.max(...points.map((p) => p.x)) + Math.min(...points.map((p) => p.x))) / 2;
     // In view space depth is -z. Each edge of the frame gives a linear bound on distance d and height cy.
@@ -750,6 +754,15 @@ export class Game {
   private setClean(on: boolean) {
     this.clean = on;
     this.hud.setClean(on);
+    this.syncBossBars();
+  }
+
+  /** Top Boss HUD already shows main-boss HP; keep the 3D bar for clean recordings and side bosses only. */
+  private syncBossBars() {
+    for (const b of this.bosses) {
+      if (b.hp <= 0) continue;
+      b.bar.sprite.visible = this.clean || !b.def.main;
+    }
   }
 
   /** The card's button: on to the next level (carrying up to 3 recent mods), or the same one again. */
