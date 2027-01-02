@@ -468,16 +468,15 @@ export const LEVELS: LevelDef[] = [
     towers: [{ u: 3.8, z: -32, hp: 100, reinforce: 8, every: 8.5, scale: 0.9 }],
     bosses: [
       { kind: 'squid', name: 'Star Pup', hp: 170, melt: 19, u: -4.4, z: -34, scale: 0.66, advance: 0.2, roarEvery: 11, minions: 9 },
-      { kind: 'squid', name: 'Captain Squid', hp: 1320, melt: 30, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 11 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 98 },
+      { kind: 'squid', name: 'Captain Squid', hp: 1550, melt: 26, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 11 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 98 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 76, over: 8, brutes: 2, flankers: 4 },
-      { at: 25, n: 208, over: 10, brutes: 4, flankers: 8 },
-      { at: 37, n: 335, over: 11, brutes: 8, flankers: 10 },
-      { at: 50, n: 450, over: 12, brutes: 11, flankers: 10 },
-      // As on Pinball Alley, only a slow game meets this one.
-      { at: 60, n: 850, over: 11, brutes: 16, flankers: 12 },
+      { at: 13, n: 76, over: 8, brutes: 2, flankers: 8 },
+      { at: 25, n: 208, over: 10, brutes: 4, flankers: 10 },
+      { at: 37, n: 350, over: 11, brutes: 8, flankers: 14 },
+      // Endgame climax surge hits at 50s while Captain Squid is still fighting — forces a real last stand.
+      { at: 50, n: 850, over: 12, brutes: 16, flankers: 16 },
     ],
     loop: 9.5,
     enemyStrip: { u0: -4.3, u1: 3.4, z0: -4, z1: -24 },

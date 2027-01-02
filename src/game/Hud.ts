@@ -4,6 +4,7 @@ import { MODES } from './Modes';
 import type { ModeId } from './Modes';
 import { ULTIMATES } from './Ultimates';
 import type { UltId } from './Ultimates';
+import { INTER_MOD_BY_ID, MAX_ACTIVE_MODS } from './Upgrades';
 import type { InterModDef, SaveData } from './Upgrades';
 
 export interface HudActions {
@@ -31,6 +32,7 @@ export interface WinCardInfo {
   isNewBest: boolean;
   mods: [InterModDef, InterModDef] | null;
   selectedModId: string | null;
+  activeModIds: string[];
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement, text = '') {
@@ -54,6 +56,7 @@ export class Hud {
   private readonly bossHp: HTMLElement;
   private readonly menuButton: HTMLButtonElement;
   private readonly menuBackdrop: HTMLElement;
+  private readonly menuMods: HTMLElement;
   private readonly picks: HTMLButtonElement[] = [];
   private readonly modeButtons: HTMLButtonElement[] = [];
   private readonly ultButtons: HTMLButtonElement[] = [];
@@ -137,6 +140,8 @@ export class Hud {
       });
       this.picks.push(b);
     });
+    this.menuMods = make('div', 'active-mods menu-mods', panel);
+    this.menuMods.hidden = true;
     const foot = make('div', 'menu-foot', panel);
     button('Restart Level', 'Restart current level (R)', () => {
       this.setMenu(false);
@@ -330,6 +335,21 @@ export class Hud {
     this.root.classList.toggle('clean', on);
   }
 
+  setActiveMods(modIds: string[]) {
+    if (!modIds.length) {
+      this.menuMods.hidden = true;
+      this.menuMods.innerHTML = '';
+      return;
+    }
+    this.menuMods.hidden = false;
+    const chips = modIds
+      .map((id) => INTER_MOD_BY_ID[id])
+      .filter(Boolean)
+      .map((m) => `<span class="active-chip"><b>${m.badge}</b> ${m.title}</span>`)
+      .join('');
+    this.menuMods.innerHTML = `<div class="active-mods-head">Active Upgrades (${modIds.length}/${MAX_ACTIVE_MODS})</div><div class="active-chips">${chips}</div>`;
+  }
+
   showWinCard(info: WinCardInfo) {
     this.card.className = 'card show win';
     this.title.textContent = info.title;
@@ -353,7 +373,18 @@ export class Hud {
     this.cardMods.innerHTML = '';
     if (info.mods) {
       this.cardMods.hidden = false;
-      make('div', 'mods-label', this.cardMods, 'Choose 1 carry-over upgrade:');
+      const full = info.activeModIds.length >= MAX_ACTIVE_MODS;
+      const oldest = full ? INTER_MOD_BY_ID[info.activeModIds[0]] : null;
+      if (info.activeModIds.length > 0) {
+        const activeWrap = make('div', 'active-mods', this.cardMods);
+        const chips = info.activeModIds
+          .map((id) => INTER_MOD_BY_ID[id])
+          .filter(Boolean)
+          .map((m) => `<span class="active-chip"><b>${m.badge}</b> ${m.title}</span>`)
+          .join('');
+        activeWrap.innerHTML = `<div class="active-mods-head">Active (${info.activeModIds.length}/${MAX_ACTIVE_MODS})${oldest ? ` · Replaces ${oldest.title}` : ''}</div><div class="active-chips">${chips}</div>`;
+      }
+      make('div', 'mods-label', this.cardMods, full ? 'Pick 1 upgrade (replaces oldest):' : 'Choose 1 carry-over upgrade:');
       const row = make('div', 'mods-row', this.cardMods);
       for (const m of info.mods) {
         const btn = make('button', `mod-pick${info.selectedModId === m.id ? ' on' : ''}`, row);

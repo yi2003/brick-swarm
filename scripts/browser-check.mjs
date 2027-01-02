@@ -801,6 +801,20 @@ const parts = {
       advance(6);
       const rockDeterministic = g.units.friends.n === 0;
 
+      // 2b) L8 Captain Squid tentacle detach triggers 3s stagger & laser obeys melt when not staggered
+      g.units.enemies.n = 0;
+      g.units.friends.n = 0;
+      squid.hp = Math.ceil(squid.def.hp * 0.67);
+      squid.stagger = 0;
+      squid.open = 0;
+      const hpBeforeMeltLaser = squid.hp;
+      g.gadgets.strike(squid.u, squid.z, 2, 3, 'laser');
+      const laserBlockedWhenOpenZero = squid.hp === hpBeforeMeltLaser;
+      squid.open = 8;
+      for (let i = 0; i < 4; i++) g.units.friends.add(squid.u, squid.z + squid.target.r - 0.1, 2, false);
+      advance(12);
+      const squidStaggered = squid.detached >= 1 && squid.stagger > 1.5;
+
       // 3) Buff gates vs hazard gates colors
       const nonHazardRed = g.level.gates.some((gt) => gt.color === 'red' && gt.op !== 'sub' && gt.op !== 'div');
       const hasPurpleBuff = g.level.gates.some((gt) => gt.color === 'purple' && gt.op === 'mul');
@@ -843,8 +857,11 @@ const parts = {
       secondMod?.click();
       document.querySelector('.card .go')?.click();
       advance(4);
-      const carriedToL2 = g.levelIndex === 1 && (g.mods.champion > 1 || g.mods.gateEvery5 > 0 || g.mods.shieldHp > 0 || g.mods.bomberBlast > 1 || g.mods.ultCharge > 1 || g.mods.fireRate > 1);
-      return { crabAligned, detached1, detached2, staggered, burstDmg, rockAligned, rockDeterministic, nonHazardRed, hasPurpleBuff, uiClean, loseOk, loseDetail, stillOnWinCard, modButtons, modId, carriedToL2 };
+      const carriedToL2 = g.levelIndex === 1 && g.activeModIds.length === 1 && (g.mods.champion > 1 || g.mods.gateEvery5 > 0 || g.mods.shieldHp > 0 || g.mods.bomberBlast > 1 || g.mods.ultCharge > 1 || g.mods.fireRate > 1);
+      // 7) Carry-over mod cap: max 3 recent mods & champion bonus hard-capped at +45% (1.45)
+      g.load(7, ['gateEvery5', 'shieldHp', 'bomberBlast', 'champDmg', 'champDmg']);
+      const modCapOk = g.activeModIds.length === 3 && g.activeModIds[0] === 'bomberBlast' && g.mods.champion === 1.45 && g.mods.gateEvery5 === 0;
+      return { crabAligned, detached1, detached2, staggered, burstDmg, rockAligned, rockDeterministic, laserBlockedWhenOpenZero, squidStaggered, nonHazardRed, hasPurpleBuff, uiClean, loseOk, loseDetail, stillOnWinCard, modButtons, modId, carriedToL2, modCapOk };
     });
     await p.reload();
     await p.waitForFunction(() => window.brickSwarm);
@@ -853,10 +870,11 @@ const parts = {
     check(r.detached1 === 1 && r.detached2 === 2, 'L6 crab detaches both claws at 2/3 and 1/3 HP', `${r.detached1}/${r.detached2}`);
     check(r.staggered && r.burstDmg >= 60, 'L6 stagger lifts melt cap for swarm burst', `burst ${r.burstDmg} dmg`);
     check(r.rockAligned && r.rockDeterministic, 'L8 boulder has 1.0s aligned bullseye & 100% hit', JSON.stringify({ aligned: r.rockAligned, det: r.rockDeterministic }));
+    check(r.laserBlockedWhenOpenZero && r.squidStaggered, 'L8 laser obeys melt when unstaggered & Captain Squid staggers on tentacle break', JSON.stringify({ melt: r.laserBlockedWhenOpenZero, stagger: r.squidStaggered }));
     check(!r.nonHazardRed && r.hasPurpleBuff, 'buff multiplier gates are purple, red reserved for hazards');
     check(r.uiClean, 'portrait 390x844 HUD has zero overlap between top, menu, tools, toast, ult and modes');
     check(r.loseOk, 'defeat card shows real failure cause without Space/R', r.loseDetail);
-    check(r.stillOnWinCard && r.modButtons === 2 && r.carriedToL2, 'win card waits for click, offers 2-choice mod and carries it to next level', JSON.stringify({ wait: r.stillOnWinCard, mods: r.modButtons, carried: r.carriedToL2 }));
+    check(r.stillOnWinCard && r.modButtons === 2 && r.carriedToL2 && r.modCapOk, 'win card waits for click, offers 2-choice mod, caps active mods at 3 and champion at +45%', JSON.stringify({ wait: r.stillOnWinCard, mods: r.modButtons, carried: r.carriedToL2, cap: r.modCapOk }));
     check(saved?.cleared && saved.stars >= 1, 'localStorage preserves cleared level and star rating across reload', JSON.stringify(saved));
   },
 

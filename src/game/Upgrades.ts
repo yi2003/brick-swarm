@@ -51,55 +51,72 @@ export interface InterModDef {
   apply(mods: RunMods): void;
 }
 
+export const MAX_ACTIVE_MODS = 3;
+
 export const INTER_MODS: InterModDef[] = [
   {
     id: 'champDmg',
     title: 'Champion +30% DMG',
-    detail: 'Golden Champion & Golem hit bosses 30% harder',
+    detail: 'Golden Champion & Golem hit bosses harder (cap +45%)',
     badge: 'GOLD',
-    apply: (m) => { m.champion = +(m.champion + 0.3).toFixed(2); },
+    apply: (m) => { m.champion = Math.min(1.45, +(m.champion + 0.3).toFixed(2)); },
   },
   {
     id: 'gateEvery5',
     title: '+1 Soldier / 5 Gates',
-    detail: 'Every 5th buff gate spawns 1 bonus soldier',
+    detail: 'Every 5th buff gate spawns 1 bonus soldier (cap +2)',
     badge: 'GATE',
-    apply: (m) => { m.gateEvery5 += 1; },
+    apply: (m) => { m.gateEvery5 = Math.min(2, m.gateEvery5 + 1); },
   },
   {
     id: 'shieldHp',
     title: 'Shield Bricks +1 HP',
-    detail: 'Shield tanks soak extra slams & heavy clashes',
+    detail: 'Shield tanks soak extra slams & heavy clashes (cap +2)',
     badge: 'TANK',
-    apply: (m) => { m.shieldHp += 1; },
+    apply: (m) => { m.shieldHp = Math.min(2, m.shieldHp + 1); },
   },
   {
     id: 'bomberBlast',
     title: 'Bomber Blast +25%',
-    detail: 'Larger explosion radius to clear flankers & packs',
+    detail: 'Larger explosion radius for flankers & packs (cap +50%)',
     badge: 'BOOM',
-    apply: (m) => { m.bomberBlast = +(m.bomberBlast + 0.25).toFixed(2); },
+    apply: (m) => { m.bomberBlast = Math.min(1.5, +(m.bomberBlast + 0.25).toFixed(2)); },
   },
   {
     id: 'ultCharge',
     title: 'Ultimate Charge +25%',
-    detail: 'Fill the ultimate meter 25% faster in battle',
+    detail: 'Fill the ultimate meter faster in battle (cap +50%)',
     badge: 'ULT',
-    apply: (m) => { m.ultCharge = +(m.ultCharge + 0.25).toFixed(2); },
+    apply: (m) => { m.ultCharge = Math.min(1.5, +(m.ultCharge + 0.25).toFixed(2)); },
   },
   {
     id: 'spreadRate',
     title: 'Fire Rate +12%',
-    detail: 'Faster cannon cadence & wider Spread fan',
+    detail: 'Faster cannon cadence & wider Spread fan (cap +36%)',
     badge: 'FIRE',
     apply: (m) => {
-      m.fireRate = Math.min(1.45, +(m.fireRate + 0.12).toFixed(2));
-      m.spreadWidth = +(m.spreadWidth + 0.15).toFixed(2);
+      m.fireRate = Math.min(1.36, +(m.fireRate + 0.12).toFixed(2));
+      m.spreadWidth = Math.min(1.3, +(m.spreadWidth + 0.15).toFixed(2));
     },
   },
 ];
 
 export const INTER_MOD_BY_ID = Object.fromEntries(INTER_MODS.map((m) => [m.id, m])) as Record<string, InterModDef>;
+
+/** Keeps only the most recent MAX_ACTIVE_MODS carry-over selections (replacing the oldest). */
+export function pushActiveMod(current: string[], modId: string): string[] {
+  if (!INTER_MOD_BY_ID[modId]) return current.slice(-MAX_ACTIVE_MODS);
+  return [...current, modId].slice(-MAX_ACTIVE_MODS);
+}
+
+/** Rebuilds RunMods deterministically from the active mod list (max 3 + stat hard caps). */
+export function buildModsFromIds(modIds: string[]): RunMods {
+  const mods = freshMods();
+  for (const id of modIds.slice(-MAX_ACTIVE_MODS)) {
+    INTER_MOD_BY_ID[id]?.apply(mods);
+  }
+  return mods;
+}
 
 /** Picks two distinct inter-level mods suited to the upcoming level. */
 export function pickTwoMods(nextLevelIndex: number): [InterModDef, InterModDef] {

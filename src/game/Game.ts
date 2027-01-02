@@ -23,7 +23,7 @@ import { buildBeacon, buildBomb, buildBoss, buildGiant, buildJet, buildMarble, b
 import type { BossModel, GiantModel } from './ToyModels';
 import { FRIENDLY_CAP, UnitSystem } from './UnitSystem';
 import type { Block, GateState, Target } from './UnitSystem';
-import { freshMods, INTER_MOD_BY_ID, loadSave, pickTwoMods, recordLevelWin, unlockedModesForLevel } from './Upgrades';
+import { buildModsFromIds, freshMods, loadSave, MAX_ACTIVE_MODS, pickTwoMods, pushActiveMod, recordLevelWin, unlockedModesForLevel } from './Upgrades';
 import type { InterModDef, RunMods, SaveData } from './Upgrades';
 import { VFX } from './VFX';
 
@@ -194,6 +194,8 @@ export class Game {
   adaptive = true;
   mode: ModeId = 'standard';
   mods: RunMods = freshMods();
+  /** Most recent active carry-over inter-level mod IDs (capped at MAX_ACTIVE_MODS = 3). */
+  activeModIds: string[] = [];
   props: ArenaProp[] = [];
   /** Temporary boost strips created by track switches. */
   switchBoosts: { u0: number; u1: number; z0: number; z1: number; speed: number; rapid?: number; life: number }[] = [];
@@ -312,7 +314,15 @@ export class Game {
       strike: (u, z, r, damage, source) => {
         for (const b of this.bosses) {
           if (b.hp <= 0 || Math.hypot(b.u - u, b.z - z) >= r + b.target.r) continue;
-          if (source === 'laser' && b.def.main && this.level.objective.id === 'laserBoss') this.objectiveDone = true;
+          if (source === 'laser') {
+            if (b.def.main && this.level.objective.id === 'laserBoss') this.objectiveDone = true;
+            // Respect the boss's melt limit when not staggered; stagger windows lift melt for burst.
+            if (b.stagger <= 0) {
+              const cost = this.bossHitCost(b, damage, 2, u);
+              if (b.open < cost) continue;
+              b.open -= cost;
+            }
+          }
           this.hitBoss(b, damage, u, z, 2);
         }
         for (const t of this.towers) if (t.alive && Math.hypot(t.def.u - u, t.def.z - z) < r + 1.3) this.hitTower(t, damage);
@@ -365,7 +375,7 @@ export class Game {
     return unlockedModesForLevel(this.levelIndex);
   }
 
-  load(index: number, carryMods?: RunMods) {
+  load(index: number, carryModIds?: string[]) {
     const sameBiome = this.level?.biome === LEVELS[index].biome;
     this.levelIndex = index;
     const level = (this.level = LEVELS[index]);
@@ -508,7 +518,8 @@ export class Game {
     this.winResult = null;
     this.winModChoices = null;
     this.selectedModId = null;
-    this.mods = carryMods ? { ...carryMods } : freshMods();
+    this.activeModIds = carryModIds?.length ? carryModIds.slice(-MAX_ACTIVE_MODS) : [];
+    this.mods = this.activeModIds.length ? buildModsFromIds(this.activeModIds) : freshMods();
     this.mode = 'standard';
     this.units.gateBonus = this.mods.gateBonus;
     this.units.gateEvery5 = this.mods.gateEvery5;
@@ -519,6 +530,7 @@ export class Game {
 
     const main = level.bosses.find((b) => b.main)!;
     this.hud.setLevel(index, main.name, level, this.save);
+    this.hud.setActiveMods(this.activeModIds);
     this.hud.setBoss(main.hp, main.hp);
     this.hud.setPhase(1, false, 0);
     this.hud.setUnlockedModes(this.unlockedModes());
@@ -740,16 +752,17 @@ export class Game {
     this.hud.setClean(on);
   }
 
-  /** The card's button: on to the next level (carrying any chosen mod), or the same one again. */
+  /** The card's button: on to the next level (carrying up to 3 recent mods), or the same one again. */
   private advance() {
     if (!this.cardShown) return;
     if (this.state === 'won') {
       const nextIndex = (this.levelIndex + 1) % LEVELS.length;
-      const carry = nextIndex === 0 ? freshMods() : { ...this.mods };
-      if (nextIndex !== 0 && this.selectedModId && INTER_MOD_BY_ID[this.selectedModId]) {
-        INTER_MOD_BY_ID[this.selectedModId].apply(carry);
+      if (nextIndex === 0) {
+        this.load(0);
+      } else {
+        const nextMods = this.selectedModId ? pushActiveMod(this.activeModIds, this.selectedModId) : this.activeModIds.slice(-MAX_ACTIVE_MODS);
+        this.load(nextIndex, nextMods);
       }
-      this.load(nextIndex, nextIndex === 0 ? undefined : carry);
     } else {
       this.load(this.levelIndex);
     }
@@ -1557,8 +1570,8 @@ export class Game {
     if (b.def.main) {
       this.hitstop(65, 0.65);
       this.audio.partBreak();
-      // Skillet Crab staggers for 3s whenever a claw snaps off; other main bosses stagger when their Slam is Shield-blocked.
-      if (b.def.kind === 'crab') this.staggerBoss(b, `${item?.name ?? 'Claw'} snapped off!`);
+      // Skillet Crab (L6) and Captain Squid (L8) stagger for 3s when parts snap off; all main bosses also stagger on Shield-blocked Slams.
+      if (b.def.kind === 'crab' || b.def.kind === 'squid') this.staggerBoss(b, `${item?.name ?? 'Part'} snapped off!`);
       else this.hud.showToast(`${item?.name ?? 'Part'} Broken!`, 'Boss armor shattered', 1.7);
     } else {
       this.audio.partBreak();
@@ -2162,6 +2175,7 @@ export class Game {
           isNewBest: this.winResult?.isNewBest ?? false,
           mods: this.winModChoices,
           selectedModId: this.selectedModId,
+          activeModIds: this.activeModIds,
         });
       } else {
         this.hud.showLoseCard(

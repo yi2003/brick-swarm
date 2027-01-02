@@ -387,7 +387,7 @@ function burn(p: ArenaProp, world: GadgetWorld, on: number) {
   p.tick -= 1;
   if (p.tick > 0) return;
   p.tick = 7;
-  for (const d of [6, 10, 14, 18, 21, 24.5]) world.strike(p.u + su * d, p.def.z + sz * d, 1.15, 5, 'laser');
+  for (const d of [6, 10, 14, 18, 21, 24.5]) world.strike(p.u + su * d, p.def.z + sz * d, 1.15, 3, 'laser');
 }
 
 /** 0 points straight up the lane. Centered on the main boss lane depth so the sweep crosses Captain Squid. */
