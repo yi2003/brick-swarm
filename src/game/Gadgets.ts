@@ -23,7 +23,9 @@ export interface GadgetWorld {
   ring(u: number, z: number, size: number, color: string, life?: number): void;
   toast(title: string, detail: string): void;
   /** Hurts any boss or outpost that reaches into the circle. */
-  strike(u: number, z: number, r: number, damage: number): void;
+  strike(u: number, z: number, r: number, damage: number, source?: GadgetKind): void;
+  /** Called when a gadget activates so level objectives can track it. */
+  onGadget?(kind: GadgetKind): void;
   shake(power: number): void;
 }
 
@@ -45,9 +47,10 @@ const CHARGERS: Partial<Record<GadgetKind, Charger>> = {
 };
 const JACKPOT_HITS = 26;
 const JACKPOT_REST = 9;
-const LASER_REACH = 15;
+/** Long enough to sweep from L8's dish (z=-16.5) all the way through Captain Squid (z=-39.8). */
+const LASER_REACH = 26;
 /** The laser swings this far to either side, in radians. */
-const LASER_SWING = 0.45;
+const LASER_SWING = 0.44;
 /** Above this many radians a second the spinner breaks monsters instead of only shoving them. */
 const SPINNER_SMASH = 4.8;
 /** Every third brick through a portal comes out golden. */
@@ -310,6 +313,7 @@ function stepCharger(p: ArenaProp, c: Charger, world: GadgetWorld, dt: number) {
   if (p.left > 0) return;
   world.toast(c.title, c.detail);
   world.ring(p.u, z, 5, '#ffe08a', 0.5);
+  world.onGadget?.(p.def.kind as GadgetKind);
   if (p.def.kind === 'toaster') {
     pop(p, world);
     p.cool = c.rest;
@@ -375,19 +379,19 @@ function burn(p: ArenaProp, world: GadgetWorld, on: number) {
     const du = e.u[i] - p.u;
     const dz = e.z[i] - p.def.z;
     const along = du * su + dz * sz;
-    if (along < 0 || along > LASER_REACH || Math.abs(du * sz - dz * su) > 0.6) continue;
+    if (along < 0 || along > LASER_REACH || Math.abs(du * sz - dz * su) > 0.72) continue;
     e.hp[i] -= 1;
     e.flash[i] = 1;
     if (e.hp[i] <= 0 && Math.random() < 0.3) world.burst(e.u[i], e.z[i], 0.5, 2, ['#ff4fa0', '#ffffff', '#5b2a9a'], 6, 0.22);
   }
   p.tick -= 1;
   if (p.tick > 0) return;
-  p.tick = 8;
-  for (const d of [6, 10, 14]) world.strike(p.u + su * d, p.def.z + sz * d, 0.7, 4);
+  p.tick = 7;
+  for (const d of [6, 10, 14, 18, 21, 24.5]) world.strike(p.u + su * d, p.def.z + sz * d, 1.15, 5, 'laser');
 }
 
-/** 0 points straight up the lane. The swing is centred on the middle of the lane, since the dish stands at its edge. */
-const laserAngle = (p: ArenaProp, left: number) => Math.atan2(-p.u, 13) + (left - 0.5) * 2 * LASER_SWING * Math.sign(p.u || 1);
+/** 0 points straight up the lane. Centered on the main boss lane depth so the sweep crosses Captain Squid. */
+const laserAngle = (p: ArenaProp, left: number) => Math.atan2(-p.u, 22.5) + (left - 0.5) * 2 * LASER_SWING * Math.sign(p.u || 1);
 
 /** Bumper: knocks both sides away, counts the bricks and pays out. */
 function stepBumper(p: ArenaProp, world: GadgetWorld) {
@@ -424,6 +428,7 @@ function stepBumper(p: ArenaProp, world: GadgetWorld) {
   world.burst(p.u, z, 1.6, 40, ['#ffcf2e', '#ffe08a', '#ff4fa0', '#ffffff'], 9, 0.3, 1.3);
   world.ring(p.u, z, 5, '#ffcf2e', 0.6);
   world.toast('Jackpot!', 'Golden bricks pour out of the bumper');
+  world.onGadget?.('bumper');
 }
 
 /** Spinner: bricks that run into an arm wind it up; once fast it smashes monsters. */

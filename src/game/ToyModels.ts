@@ -225,12 +225,18 @@ export interface BossPose {
   /** 0..1 roar envelope. */
   roar: number;
   hurt: number;
+  /** 0..1 stagger dizzy state. */
+  stagger?: number;
 }
 
 export interface BossModel {
   group: Group;
   height: number;
   colors: string[];
+  /** Recognizable brick sub-assemblies detached at 2/3 and 1/3 HP. */
+  detachables: { node: Object3D; name: string }[];
+  /** Top-to-bottom structural pieces used for layered collapse on death. */
+  layers: Object3D[];
   update(t: number, pose: BossPose): void;
 }
 
@@ -255,6 +261,16 @@ function eyes(k: Kit, x: number, y: number, z: number, s: number) {
   }
 }
 
+function applyBossEmissive(mat: MeshPhysicalMaterial, t: number, hurt: number, stagger = 0) {
+  if (stagger > 0.01) {
+    mat.emissive.set('#ffd42e');
+    mat.emissiveIntensity = 0.25 + 0.25 * Math.abs(Math.sin(t * 14));
+  } else {
+    mat.emissive.set('#ff5a3c');
+    mat.emissiveIntensity = hurt * 0.16;
+  }
+}
+
 function trex(crown: boolean): BossModel {
   const mat = bossMaterial();
   const group = new Group();
@@ -276,7 +292,9 @@ function trex(crown: boolean): BossModel {
     k.brick(2.4, 0.9, 2, Y, 0, 0.3, 0.1);
     k.brick(2.1, 0.8, 1.7, Y, 0, 1.2, 0.35);
     k.brick(1.5, 1.7, 0.3, '#fff0b8', 0, -0.2, 1.1, { pitch: 0 });
-    for (let i = 0; i < 4; i++) k.brick(0.45, 0.6, 0.45, R, 0, 1.95 - i * 0.62, -0.7 - i * 0.28, { pitch: 0.45 });
+  }, mat);
+  const dorsal = part(torso, 0, 0, 0, (k) => {
+    for (let i = 0; i < 4; i++) k.brick(0.55, 0.72, 0.55, R, 0, 1.95 - i * 0.62, -0.7 - i * 0.28, { pitch: 0.45 });
   }, mat);
   const tail = part(hips, 0, 0, -1.1, (k) => {
     k.brick(1.5, 0.8, 1, Y, 0, -0.4, -0.4);
@@ -298,31 +316,38 @@ function trex(crown: boolean): BossModel {
     for (const s of [-0.45, 0.45]) k.brick(0.2, 0.14, 0.1, '#7a1408', s, 0.85, 2.25, { pitch: 0, bevel: 0.03 });
     for (let i = 0; i < 6; i++) k.cylinder(0.12, 0, 0.3, '#ffffff', { x: -0.7 + i * 0.28, y: 0.32, z: 2.12 }, 5);
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.cylinder(0.12, 0, 0.3, '#ffffff', { x: s * 0.8, y: 0.32, z: 1.8 - i * 0.36 }, 5);
-    if (crown) {
-      k.brick(1.7, 0.4, 1.4, GOLD, 0, 1.32, 0.1, { pitch: 0 });
-      for (const x of [-0.65, 0, 0.65]) for (const z of [-0.45, 0.6]) k.brick(0.36, 0.5, 0.3, GOLD, x, 1.7, z, { pitch: 0.3 });
-      k.brick(0.34, 0.3, 0.12, '#ff2e63', 0, 1.38, 0.84, { pitch: 0 });
-    }
   }, mat);
+  const crownPart = crown
+    ? part(head, 0, 0, 0, (k) => {
+        k.brick(1.7, 0.4, 1.4, GOLD, 0, 1.32, 0.1, { pitch: 0 });
+        for (const x of [-0.65, 0, 0.65]) for (const z of [-0.45, 0.6]) k.brick(0.36, 0.5, 0.3, GOLD, x, 1.7, z, { pitch: 0.3 });
+        k.brick(0.34, 0.3, 0.12, '#ff2e63', 0, 1.38, 0.84, { pitch: 0 });
+      }, mat)
+    : null;
   const jaw = part(head, 0, 0.3, 0.5, (k) => {
     k.brick(1.6, 0.35, 1.9, R, 0, -0.5, 0.75, { pitch: 0 });
     k.brick(1.2, 0.08, 1.4, '#ff8f8f', 0, -0.16, 0.75, { pitch: 0, bevel: 0.02 });
     for (let i = 0; i < 5; i++) k.cylinder(0, 0.11, 0.26, '#ffffff', { x: -0.6 + i * 0.3, y: -0.05, z: 1.6 }, 5);
   }, mat);
+  const detachables = crownPart
+    ? [{ node: dorsal, name: 'Dorsal Spikes' }, { node: crownPart, name: 'King Crown' }]
+    : [{ node: dorsal, name: 'Dorsal Spikes' }, { node: tail, name: 'Rex Tail' }];
   return {
     group,
     height: crown ? 7.6 : 6.8,
     colors: [Y, R, '#fff0b8'],
-    update(t, { roar, hurt }) {
-      mat.emissiveIntensity = hurt * 0.16;
+    detachables,
+    layers: [head, torso, tail, legs[0], legs[1]],
+    update(t, { roar, hurt, stagger = 0 }) {
+      applyBossEmissive(mat, t, hurt, stagger);
       const w = Math.sin(t * 2.6);
       legs[0].rotation.x = w * 0.22;
       legs[1].rotation.x = -w * 0.22;
       hips.position.y = 2 + Math.abs(w) * 0.16;
-      hips.rotation.z = w * 0.05;
-      tail.rotation.y = Math.sin(t * 2.1) * 0.35;
-      head.rotation.x = -roar * 0.55 + Math.sin(t * 2.6) * 0.05 + hurt * 0.06;
-      head.rotation.y = Math.sin(t * 0.9) * 0.22 * (1 - roar);
+      hips.rotation.z = w * 0.05 + (stagger ? Math.sin(t * 14) * 0.14 : 0);
+      if (tail.parent === hips) tail.rotation.y = Math.sin(t * 2.1) * 0.35;
+      head.rotation.x = stagger ? 0.35 : -roar * 0.55 + Math.sin(t * 2.6) * 0.05 + hurt * 0.06;
+      head.rotation.y = stagger ? Math.sin(t * 9) * 0.35 : Math.sin(t * 0.9) * 0.22 * (1 - roar);
       jaw.rotation.x = 0.12 + roar * 0.55 + Math.max(0, Math.sin(t * 5.2)) * 0.3;
       arms[0].rotation.x = arms[1].rotation.x = Math.sin(t * 6) * 0.3 - roar;
     },
@@ -335,22 +360,25 @@ function gorilla(crown = false): BossModel {
   const P = '#6b35c4';
   const D = '#43208a';
   const S = '#c3ccd9';
-  for (const s of [-1, 1])
+  const legs = [-1, 1].map((s) =>
     part(group, s * 0.95, 0, -0.3, (k) => {
       k.brick(1.1, 1.3, 1.2, D, 0, 0.4, 0, { pitch: 0 });
       k.brick(1.25, 0.45, 1.6, P, 0, 0, 0.2);
-    }, mat);
+    }, mat),
+  );
   const torso = part(group, 0, 1.6, 0, (k) => {
     k.brick(2.6, 1, 1.8, P, 0, 0, 0);
     k.brick(3.5, 1.7, 2.1, P, 0, 0.95, 0.1);
     k.brick(2.4, 1.3, 0.3, S, 0, 1.15, 1.2, { pitch: 0 });
     k.brick(0.7, 0.7, 0.25, GOLD, 0, 1.45, 1.42, { pitch: 0 });
     for (const x of [-0.9, 0.9]) for (const y of [1.3, 2.05]) k.cylinder(0.11, 0.11, 0.12, '#8995a8', { x, y, z: 1.38, rx: Math.PI / 2 }, 10);
-    if (crown) {
-      k.brick(1.4, 0.35, 1.4, GOLD, 0, 2.55, 0, { pitch: 0.4 });
-      for (const x of [-0.45, 0, 0.45]) k.brick(0.28, 0.55, 0.28, '#fff0a8', x, 2.9, 0, { pitch: 0.28 });
-    }
   }, mat);
+  const crownPart = crown
+    ? part(torso, 0, 0, 0, (k) => {
+        k.brick(1.4, 0.35, 1.4, GOLD, 0, 2.55, 0, { pitch: 0.4 });
+        for (const x of [-0.45, 0, 0.45]) k.brick(0.28, 0.55, 0.28, '#fff0a8', x, 2.9, 0, { pitch: 0.28 });
+      }, mat)
+    : null;
   const arms = [-1, 1].map((s) =>
     part(torso, s * 2.15, 2.3, 0.2, (k) => {
       k.brick(1.4, 0.85, 1.6, S, 0, -0.25, 0, { pitch: 0.46 });
@@ -371,17 +399,20 @@ function gorilla(crown = false): BossModel {
     group,
     height: 6.4,
     colors: [P, S, '#ff8a1c'],
-    update(t, { roar, hurt }) {
-      mat.emissiveIntensity = hurt * 0.16;
+    detachables: [{ node: arms[0], name: 'Left Armor Arm' }, { node: crownPart ?? arms[1], name: crownPart ? 'Gorilla Crown' : 'Right Armor Arm' }],
+    layers: [head, torso, legs[0], legs[1]],
+    update(t, { roar, hurt, stagger = 0 }) {
+      applyBossEmissive(mat, t, hurt, stagger);
       torso.position.y = 1.6 + Math.sin(t * 3) * 0.08;
-      torso.rotation.z = Math.sin(t * 1.5) * 0.05;
-      head.rotation.y = Math.sin(t * 1.1) * 0.25;
-      head.rotation.x = -roar * 0.4;
+      torso.rotation.z = Math.sin(t * 1.5) * 0.05 + (stagger ? Math.sin(t * 14) * 0.15 : 0);
+      head.rotation.y = stagger ? Math.sin(t * 10) * 0.35 : Math.sin(t * 1.1) * 0.25;
+      head.rotation.x = stagger ? 0.35 : -roar * 0.4;
       // Chest beating during a roar, a heavy knuckle sway otherwise.
       const beat = Math.sin(t * 22);
       arms.forEach((a, i) => {
+        if (a.parent !== torso) return;
         const s = i ? 1 : -1;
-        a.rotation.x = roar * (-1.5 + beat * s * 0.4) + Math.sin(t * 2.2 + i * Math.PI) * 0.28 * (1 - roar);
+        a.rotation.x = stagger ? 0.25 : roar * (-1.5 + beat * s * 0.4) + Math.sin(t * 2.2 + i * Math.PI) * 0.28 * (1 - roar);
         a.rotation.z = s * (0.1 + roar * 0.1);
       });
     },
@@ -406,12 +437,13 @@ function dragon(crown = false): BossModel {
       for (const x of [-0.5, 0, 0.5]) k.brick(0.28, 0.5, 0.28, '#fff0a8', x, 3.05, 0.2, { pitch: 0.28 });
     }
   }, mat);
-  for (const s of [-1, 1])
+  const legs = [-1, 1].map((s) =>
     part(group, s * 1.15, 0, 0.2, (k) => {
       k.brick(1, 1.4, 1.3, G, 0, 0.4, 0, { pitch: 0 });
       k.brick(1.15, 0.45, 1.7, O, 0, 0, 0.3);
       for (const t of [-0.35, 0, 0.35]) k.cylinder(0, 0.12, 0.4, '#ffffff', { x: t, y: 0.2, z: 1.25, rx: Math.PI / 2 }, 5);
-    }, mat);
+    }, mat),
+  );
   const wings = [-1, 1].map((s) => {
     const w = part(body, s * 1.1, 1.6, -0.5, (k) => {
       k.brick(2.6, 0.35, 0.5, G, s * 1.3, 0, 0, { pitch: 0.45 });
@@ -450,18 +482,22 @@ function dragon(crown = false): BossModel {
     group,
     height: 7.2,
     colors: [G, O, T],
-    update(t, { roar, hurt }) {
-      mat.emissiveIntensity = hurt * 0.16;
+    detachables: [{ node: wings[0].w, name: 'Left Wing' }, { node: wings[1].w, name: 'Right Wing' }],
+    layers: [head, neck, body, tail, legs[0], legs[1]],
+    update(t, { roar, hurt, stagger = 0 }) {
+      applyBossEmissive(mat, t, hurt, stagger);
       const f = Math.sin(t * (4 + roar * 6));
       body.position.y = 1.8 + Math.max(0, -f) * 0.35;
+      body.rotation.z = stagger ? Math.sin(t * 14) * 0.14 : 0;
       for (const { w, tip, s } of wings) {
+        if (w.parent !== body) continue;
         w.rotation.z = s * (0.35 + f * 0.4);
         w.rotation.x = 0.35;
         tip.rotation.z = s * (-0.15 + Math.sin(t * (4 + roar * 6) - 0.9) * 0.4);
       }
-      neck.rotation.x = Math.sin(t * 1.8) * 0.1 - roar * 0.3;
+      neck.rotation.x = stagger ? 0.38 : Math.sin(t * 1.8) * 0.1 - roar * 0.3;
       head.rotation.x = 0.25 - roar * 0.15;
-      head.rotation.y = Math.sin(t * 1.2) * 0.3;
+      head.rotation.y = stagger ? Math.sin(t * 10) * 0.4 : Math.sin(t * 1.2) * 0.3;
       jaw.rotation.x = 0.1 + roar * 0.6 + Math.max(0, Math.sin(t * 4)) * 0.2;
       tail.rotation.y = Math.sin(t * 1.9) * 0.4;
     },
@@ -490,6 +526,8 @@ function crab(crown = false): BossModel {
     k.brick(4.1, 1.2, 2.9, R, 0, 0.45, 0);
     k.brick(2.6, 0.6, 0.3, '#ffd9b0', 0, -0.2, 1.42, { pitch: 0 });
     for (const x of [-0.5, 0, 0.5]) k.cylinder(0.13, 0, 0.34, '#ffffff', { x, y: 0.28, z: 1.6 }, 5);
+  }, mat);
+  const skillet = part(body, 0, 0, 0, (k) => {
     // The skillet, with a fried egg inside it.
     k.cylinder(2.25, 1.95, 0.6, P, { y: 1.98, z: -0.15 }, 34);
     k.cylinder(1.98, 1.98, 0.06, '#1f242e', { y: 2.3, z: -0.15 }, 34);
@@ -520,14 +558,17 @@ function crab(crown = false): BossModel {
     group,
     height: crown ? 5.4 : 5,
     colors: [R, P, '#ffc21a', '#fffaf0'],
-    update(t, { roar, hurt }) {
-      mat.emissiveIntensity = hurt * 0.16;
+    detachables: [{ node: claws[0].arm, name: 'Left Claw' }, { node: claws[1].arm, name: 'Right Claw' }],
+    layers: [skillet, stalks[0], stalks[1], body, ...legs.map((l) => l.m)],
+    update(t, { roar, hurt, stagger = 0 }) {
+      applyBossEmissive(mat, t, hurt, stagger);
       body.position.y = 1.5 + Math.abs(Math.sin(t * 5)) * 0.14;
-      body.rotation.z = Math.sin(t * 2.5) * 0.05;
+      body.rotation.z = Math.sin(t * 2.5) * 0.05 + (stagger ? Math.sin(t * 15) * 0.18 : 0);
       for (const { m, s, i } of legs) m.rotation.z = s * Math.max(0, Math.sin(t * 9 + i * 2.1 + s)) * 0.32;
-      stalks.forEach((m, i) => (m.rotation.x = Math.sin(t * 2 + i * 1.4) * 0.16 - roar * 0.35));
+      stalks.forEach((m, i) => (m.rotation.x = stagger ? 0.45 + Math.sin(t * 14 + i) * 0.25 : Math.sin(t * 2 + i * 1.4) * 0.16 - roar * 0.35));
       for (const { arm, pincer, s } of claws) {
-        arm.rotation.x = -0.1 - roar * 0.9 + Math.sin(t * 2.2 + s) * 0.14;
+        if (arm.parent !== body) continue;
+        arm.rotation.x = stagger ? 0.3 : -0.1 - roar * 0.9 + Math.sin(t * 2.2 + s) * 0.14;
         pincer.rotation.y = s * (0.25 + Math.max(0, Math.sin(t * (5 + roar * 14) + s)) * 0.45);
       }
     },
@@ -588,19 +629,21 @@ function robot(crown = false): BossModel {
     group,
     height: crown ? 7 : 6.9,
     colors: [B, W, M, '#ffcf2e'],
-    update(t, { roar, hurt }) {
-      mat.emissiveIntensity = hurt * 0.16;
+    detachables: [{ node: arms[0], name: 'Left Cannon Arm' }, { node: arms[1], name: 'Right Cannon Arm' }],
+    layers: [head, torso, feet[0], feet[1]],
+    update(t, { roar, hurt, stagger = 0 }) {
+      applyBossEmissive(mat, t, hurt, stagger);
       const w = Math.sin(t * 3.4);
       feet[0].position.y = Math.max(0, w) * 0.3;
       feet[1].position.y = Math.max(0, -w) * 0.3;
-      torso.rotation.z = w * 0.04;
+      torso.rotation.z = w * 0.04 + (stagger ? Math.sin(t * 15) * 0.14 : 0);
       torso.position.y = 1.7 + Math.abs(w) * 0.06;
       // The reels only race while it calls up monsters.
-      reels.forEach((m, i) => (m.rotation.x = roar > 0.05 ? t * (17 + i * 5) : Math.round(t * 0.5 + i) * (Math.PI / 3)));
-      head.rotation.y = Math.sin(t * 1.3) * 0.35 * (1 - roar);
+      reels.forEach((m, i) => (m.rotation.x = roar > 0.05 || stagger ? t * (17 + i * 5) : Math.round(t * 0.5 + i) * (Math.PI / 3)));
+      head.rotation.y = stagger ? Math.sin(t * 11) * 0.45 : Math.sin(t * 1.3) * 0.35 * (1 - roar);
       head.position.y = 3.2 + roar * 0.3;
-      arms[0].rotation.x = w * 0.35 - roar * 1.9;
-      arms[1].rotation.x = -w * 0.35 - roar * 1.9;
+      if (arms[0].parent === torso) arms[0].rotation.x = w * 0.35 - roar * 1.9;
+      if (arms[1].parent === torso) arms[1].rotation.x = -w * 0.35 - roar * 1.9;
     },
   };
 }
@@ -612,12 +655,17 @@ function squid(crown = false): BossModel {
   const C = '#ff5f9e';
   const D = '#c22f78';
   const T = '#ffd0e2';
+  const leftCluster = new Group();
+  const rightCluster = new Group();
+  group.add(leftCluster, rightCluster);
   const tentacles = Array.from({ length: 8 }, (_, i) => {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
     const root = new Group();
     root.position.set(Math.sin(a) * 1.3, 1.5, Math.cos(a) * 1.1);
     root.rotation.y = a;
-    group.add(root);
+    // Indices 5, 6 sit on the visible left flank; indices 1, 2 sit on the visible right flank.
+    const host = i === 5 || i === 6 ? leftCluster : i === 1 || i === 2 ? rightCluster : group;
+    host.add(root);
     const upper = part(root, 0, 0, 0, (k) => {
       k.brick(0.8, 0.6, 1.3, i % 2 ? C : D, 0, -0.35, 0.5, { pitch: 0.4, rx: 0.5 });
     }, mat);
@@ -625,7 +673,7 @@ function squid(crown = false): BossModel {
       k.brick(0.62, 0.5, 1.3, i % 2 ? D : C, 0, -0.45, 0.45, { pitch: 0.4, rx: 0.1 });
       k.brick(0.45, 0.36, 0.7, T, 0, -0.4, 1.35, { pitch: 0.4, rx: -0.5 });
     }, mat);
-    return { upper, lower, i };
+    return { root, host, upper, lower, i };
   });
   const head = part(group, 0, 1.9, 0, (k) => {
     k.brick(2.5, 0.8, 2.2, D, 0, -0.4, 0);
@@ -651,13 +699,16 @@ function squid(crown = false): BossModel {
     group,
     height: crown ? 6.9 : 6.2,
     colors: [C, D, T, '#e6ecf5'],
-    update(t, { roar, hurt }) {
-      mat.emissiveIntensity = hurt * 0.16;
+    detachables: [{ node: leftCluster, name: 'Left Tentacles' }, { node: rightCluster, name: 'Right Tentacles' }],
+    layers: [head, ...tentacles.filter((x) => x.host === group).map((x) => x.root)],
+    update(t, { roar, hurt, stagger = 0 }) {
+      applyBossEmissive(mat, t, hurt, stagger);
       // It floats, so the whole toy bobs rather than steps.
       head.position.y = 1.9 + Math.sin(t * 1.9) * 0.28 + roar * 0.4;
-      head.rotation.z = Math.sin(t * 1.3) * 0.07;
-      head.rotation.x = -roar * 0.25;
-      for (const { upper, lower, i } of tentacles) {
+      head.rotation.z = Math.sin(t * 1.3) * 0.07 + (stagger ? Math.sin(t * 14) * 0.16 : 0);
+      head.rotation.x = stagger ? 0.3 : -roar * 0.25;
+      for (const { host, upper, lower, i } of tentacles) {
+        if (host !== group && host.parent !== group) continue;
         upper.rotation.x = Math.sin(t * 2.6 + i * 0.9) * 0.24 - roar * 0.9;
         lower.rotation.x = Math.sin(t * 2.6 + i * 0.9 - 0.9) * 0.4 - roar * 0.5;
         upper.rotation.y = Math.sin(t * 1.7 + i) * 0.16;
@@ -936,9 +987,11 @@ export class CrateModel {
   }
 }
 
+/** High-multiplier buff gates are vivid purple; red is reserved strictly for hazard gates. */
 const GATE_COLORS = {
   yellow: { frame: ['#ffc91f', '#ff9d14'], film: '#ff9a00' },
-  red: { frame: ['#f23a36', '#ffffff'], film: '#f0141e' },
+  purple: { frame: ['#a855f7', '#ffcf2e'], film: '#8b5cf6' },
+  red: { frame: ['#a855f7', '#ffcf2e'], film: '#8b5cf6' },
   blue: { frame: ['#2f7df6', '#ffd42e'], film: '#0a6df0' },
   hazard: { frame: ['#f0141e', '#1a1a1a'], film: '#c41018' },
 };

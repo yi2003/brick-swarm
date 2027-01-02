@@ -24,8 +24,8 @@ export interface GateDef {
   /** mul copies; add spawns; sub removes nearby friends; div keeps 1/value that pass. */
   op: 'mul' | 'add' | 'sub' | 'div';
   value: number;
-  /** hazard = red subtraction/divider with warning stripes. */
-  color: 'yellow' | 'red' | 'blue' | 'hazard';
+  /** hazard = red subtraction/divider with warning stripes; purple = mega multiplier buff. */
+  color: 'yellow' | 'purple' | 'blue' | 'hazard';
   slide?: { amp: number; period: number; phase?: number };
   /** The value climbs by one every `every` hits, up to `max`. */
   upgrade?: { every: number; max: number };
@@ -91,12 +91,16 @@ export interface WaveDef {
   n: number;
   over: number;
   brutes?: number;
+  /** Light fast flankers rushing down the outer edges toward the barricade (Levels 4+). */
+  flankers?: number;
 }
 
 export interface LevelDef {
   name: string;
   /** One line under the start hint that explains the level's own toys. */
   tip?: string;
+  /** Level-specific bonus objective for the 3rd star. */
+  objective: { id: string; label: string };
   biome: Biome;
   lane: LaneShape;
   walls: WallDef[];
@@ -129,6 +133,7 @@ const smooth = (a: number, b: number, x: number) => {
 export const LEVELS: LevelDef[] = [
   {
     name: 'Sunny Oak Desk',
+    objective: { id: 'tnt', label: 'Detonate the TNT barrel' },
     biome: 'desk',
     lane: { half: () => 7.5 },
     walls: [
@@ -137,7 +142,7 @@ export const LEVELS: LevelDef[] = [
     ],
     gates: [
       { u: -2.1, z: -13, w: 3.5, op: 'mul', value: 3, color: 'yellow' },
-      { u: -2.3, z: -25, w: 3.9, op: 'mul', value: 6, color: 'red' },
+      { u: -2.3, z: -25, w: 3.9, op: 'mul', value: 6, color: 'purple' },
       { u: 3.2, z: -25, w: 4.25, op: 'add', value: 2, color: 'blue' },
     ],
     // Twin opener + jet — roomy side pockets, nothing piled mid-lane.
@@ -161,6 +166,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     name: 'Craft-Stick River Bridge',
+    objective: { id: 'tower', label: 'Destroy the outpost tower' },
     biome: 'river',
     lane: {
       half: (z) => 7 - 1.1 * smooth(-3, -9, z) + 1.4 * smooth(-32, -37, z),
@@ -173,7 +179,7 @@ export const LEVELS: LevelDef[] = [
       { u: 2.5, z: -15, w: 3.88, op: 'mul', value: 4, color: 'yellow' },
       // Wide sweep covers yellow through the right edge so parked u=4 still eats −5.
       { u: 1.6, z: -15, w: 3.8, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.5, period: 3.6 } },
-      { u: 1.88, z: -25, w: 3.12, op: 'mul', value: 8, color: 'red', slide: { amp: 2.12, period: 5.4 } },
+      { u: 1.88, z: -25, w: 3.12, op: 'mul', value: 8, color: 'purple', slide: { amp: 2.12, period: 5.4 } },
     ],
     crates: [
       // Twin sits on the boost ledge — active steer, not a free AFK farm at u=4.
@@ -199,6 +205,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     name: 'Curved Toy Track',
+    objective: { id: 'tower', label: 'Destroy the outpost tower' },
     biome: 'track',
     lane: { half: () => 6.5, center: (z) => 2.1 * Math.sin(((z + 1) * Math.PI * 2) / 40) * smooth(0, -5, z) },
     walls: [{ u: 3.12, z0: -5, z1: -28 }],
@@ -210,7 +217,7 @@ export const LEVELS: LevelDef[] = [
       { u: 1.55, z: -17, w: 2.7, op: 'add', value: 2, color: 'blue' },
       // Sweeps yellow↔blue so a parked cannon eventually eats −5; narrow enough that one path is always open.
       { u: -0.4, z: -17, w: 2.4, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.3, period: 4.0, phase: 0.6 } },
-      { u: -1.6, z: -24.5, w: 3, op: 'mul', value: 6, color: 'red', slide: { amp: 2.8, period: 6.5, phase: 2 } },
+      { u: -1.6, z: -24.5, w: 3, op: 'mul', value: 6, color: 'purple', slide: { amp: 2.8, period: 6.5, phase: 2 } },
       // The only gate on the boost lane, so it has to pay enough to be worth the trip.
       { u: 4.81, z: -24.5, w: 3, op: 'add', value: 4, color: 'blue', upgrade: { every: 60, max: 6 } },
     ],
@@ -242,6 +249,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'Playroom Canyon',
     tip: 'fill the windmill between the gates to blow the swarm back.',
+    objective: { id: 'windmill', label: 'Trigger the Windmill gust' },
     biome: 'canyon',
     lane: {
       half: () => 7.5,
@@ -258,7 +266,7 @@ export const LEVELS: LevelDef[] = [
       { u: 2.15, z: -20.5, w: 3.15, op: 'add', value: 3, color: 'blue', upgrade: { every: 55, max: 4 } },
       // One fast wide sweep across yellow↔blue↔boost edge so no parked aim is safe forever.
       { u: 0, z: -20.5, w: 3.25, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.6, period: 3.1, phase: 0.15 } },
-      { u: -2.0, z: -27, w: 3.4, op: 'mul', value: 6, color: 'red', slide: { amp: 1.25, period: 6.4, phase: 1.2 } },
+      { u: -2.0, z: -27, w: 3.4, op: 'mul', value: 6, color: 'purple', slide: { amp: 1.25, period: 6.4, phase: 1.2 } },
       { u: 2.05, z: -27, w: 3.1, op: 'add', value: 2, color: 'blue', upgrade: { every: 70, max: 3 } },
     ],
     // Twin → marble (signature) → golem.
@@ -279,10 +287,10 @@ export const LEVELS: LevelDef[] = [
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 70, over: 8, brutes: 2 },
-      { at: 24, n: 216, over: 10, brutes: 4 },
-      { at: 36, n: 380, over: 11, brutes: 7 },
-      { at: 48, n: 510, over: 12, brutes: 10 },
+      { at: 13, n: 70, over: 8, brutes: 2, flankers: 4 },
+      { at: 24, n: 216, over: 10, brutes: 4, flankers: 6 },
+      { at: 36, n: 380, over: 11, brutes: 7, flankers: 8 },
+      { at: 48, n: 510, over: 12, brutes: 10, flankers: 10 },
     ],
     loop: 11,
     enemyStrip: { u0: -3.75, u1: 3.75, z0: -11, z1: -27 },
@@ -290,6 +298,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'Glow-Stick Attic',
     tip: 'fill the magnet to drag monsters off your path.',
+    objective: { id: 'magnet', label: 'Activate the Magnet' },
     biome: 'attic',
     lane: {
       half: (z) => 7.1 - 1.55 * smooth(-7, -13, z) + 1.35 * smooth(-17, -21, z) - 1.25 * smooth(-26, -31, z) + 1.6 * smooth(-35, -39, z),
@@ -307,7 +316,7 @@ export const LEVELS: LevelDef[] = [
       { u: 1.35, z: -18.5, w: 3.0, op: 'add', value: 3, color: 'blue', upgrade: { every: 55, max: 5 } },
       // Sweeps yellow↔blue (and centre) so parked AFK on ×4 or +3 still feeds ÷2 often.
       { u: -1.0, z: -18.5, w: 3.3, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.4, period: 3.8, phase: 0.4 } },
-      { u: -3.9, z: -26.5, w: 3.25, op: 'mul', value: 7, color: 'red', slide: { amp: 1.15, period: 6.4, phase: 1.8 } },
+      { u: -3.9, z: -26.5, w: 3.25, op: 'mul', value: 7, color: 'purple', slide: { amp: 1.15, period: 6.4, phase: 1.8 } },
       { u: 1.1, z: -26.5, w: 3.05, op: 'add', value: 2, color: 'blue', upgrade: { every: 65, max: 4 } },
       // Late −4 rides the blue helper so parked centre/right AFK still bleeds bricks.
       { u: 1.0, z: -26.5, w: 3.0, op: 'sub', value: 4, color: 'hazard', slide: { amp: 1.7, period: 4.2, phase: 2.0 } },
@@ -325,14 +334,14 @@ export const LEVELS: LevelDef[] = [
     bosses: [
       { kind: 'trex', name: 'Attic Hatchling', hp: 145, melt: 18, u: -4.4, z: -34, scale: 0.66, advance: 0.24, roarEvery: 11, minions: 7 },
       { kind: 'trex', name: 'Attic Hatchling', hp: 145, melt: 18, u: 4.4, z: -34, scale: 0.66, advance: 0.24, roarEvery: 11, minions: 7 },
-      { kind: 'gorilla', name: 'Glow Goliath Gorilla', hp: 1220, melt: 28, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, roarEvery: 7.2, minions: 113 },
+      { kind: 'gorilla', name: 'Glow Goliath Gorilla', hp: 1120, melt: 28, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, attacks: ['boulder', 'slam', 'boulder', 'shock'], roarEvery: 7.2, minions: 100 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 14, n: 75, over: 8, brutes: 2 },
-      { at: 26, n: 240, over: 10, brutes: 3 },
-      { at: 40, n: 390, over: 11, brutes: 6 },
-      { at: 53, n: 510, over: 12, brutes: 8 },
+      { at: 13, n: 70, over: 8, brutes: 2, flankers: 4 },
+      { at: 25, n: 215, over: 10, brutes: 3, flankers: 6 },
+      { at: 39, n: 350, over: 11, brutes: 6, flankers: 8 },
+      { at: 52, n: 470, over: 12, brutes: 8, flankers: 10 },
     ],
     loop: 12,
     enemyStrip: { u0: -5.8, u1: 5.8, z0: -5, z1: -30 },
@@ -340,6 +349,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'Pancake Counter',
     tip: 'load the toaster to fling golden bricks over the gates.',
+    objective: { id: 'stagger', label: 'Stagger Skillet Crab' },
     biome: 'kitchen',
     lane: {
       half: (z) => 7.4 - 0.9 * smooth(-19, -23, z) + 0.9 * smooth(-29, -33, z),
@@ -351,10 +361,11 @@ export const LEVELS: LevelDef[] = [
     gates: [
       { u: -3.4, z: -10.5, w: 3.1, op: 'mul', value: 3, color: 'yellow', slide: { amp: 0.8, period: 5.2 } },
       { u: 2.6, z: -10.5, w: 3, op: 'add', value: 2, color: 'blue' },
-      { u: 0, z: -14.2, w: 3, op: 'sub', value: 6, color: 'hazard', slide: { amp: 3.6, period: 4.2, phase: 0.4 } },
+      // Covers left×3/×4 and right+2/+3 so parked left AFK at u=-4 cannot bypass the hazard indefinitely.
+      { u: -0.4, z: -14.2, w: 3.1, op: 'sub', value: 6, color: 'hazard', slide: { amp: 3.8, period: 3.8, phase: 0.4 } },
       { u: -3.4, z: -18, w: 3, op: 'mul', value: 4, color: 'yellow', slide: { amp: 0.9, period: 6, phase: 2 } },
       { u: 2.9, z: -18, w: 2.8, op: 'add', value: 3, color: 'blue', slide: { amp: 1.2, period: 5 }, upgrade: { every: 110, max: 4 } },
-      { u: 0, z: -27.5, w: 3.2, op: 'mul', value: 6, color: 'red', slide: { amp: 3.2, period: 6.6, phase: 1 } },
+      { u: 0, z: -27.5, w: 3.2, op: 'mul', value: 6, color: 'purple', slide: { amp: 3.2, period: 6.6, phase: 1 } },
     ],
     crates: [
       { u: -5.8, z: -14.5, hp: 14, reward: 'twin' },
@@ -367,13 +378,13 @@ export const LEVELS: LevelDef[] = [
       { kind: 'syrup', u: 0, z: -23, r: 2.9 },
     ],
     towers: [{ u: 3.4, z: -32, hp: 95, reinforce: 8, every: 8.5, scale: 0.9 }],
-    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1020, melt: 29, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 9 }, attacks: ['slam', 'shock', 'slam', 'boulder'], roarEvery: 7, minions: 72 }],
+    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1120, melt: 29, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 9 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 72 }],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 66, over: 8, brutes: 2 },
-      { at: 25, n: 180, over: 10, brutes: 4 },
-      { at: 38, n: 310, over: 11, brutes: 7 },
-      { at: 52, n: 400, over: 12, brutes: 10 },
+      { at: 12, n: 68, over: 8, brutes: 2, flankers: 6 },
+      { at: 24, n: 180, over: 10, brutes: 4, flankers: 8 },
+      { at: 37, n: 310, over: 11, brutes: 7, flankers: 10 },
+      { at: 50, n: 400, over: 12, brutes: 10, flankers: 10 },
     ],
     loop: 11.5,
     enemyStrip: { u0: -4.2, u1: 4.2, z0: -4, z1: -21 },
@@ -381,17 +392,18 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'Pinball Alley',
     tip: 'bounce bricks off the bumper for a jackpot.',
+    objective: { id: 'bumper', label: 'Hit a Bumper Jackpot' },
     biome: 'arcade',
     lane: { half: () => 7.6, height: (z) => 0.5 + 4.2 * smooth(6, -50, z) },
     walls: [{ u: 4.5, z0: -4, z1: -27 }],
     gates: [
-      { u: -2.5, z: -10, w: 2.7, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.3, period: 4.6 } },
-      { u: 2.6, z: -10, w: 2.7, op: 'add', value: 1, color: 'blue' },
-      { u: -1, z: -14, w: 2.9, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.2, period: 3.6 } },
-      { u: -1.2, z: -18.5, w: 3, op: 'mul', value: 5, color: 'yellow', slide: { amp: 3, period: 5.4, phase: 1.5 } },
+      { u: -2.5, z: -10, w: 3.0, op: 'mul', value: 3, color: 'yellow', slide: { amp: 2.3, period: 4.6 } },
+      { u: 2.6, z: -10, w: 2.8, op: 'add', value: 1, color: 'blue' },
+      { u: -1, z: -14, w: 2.7, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.0, period: 3.8 } },
+      { u: -1.2, z: -18.5, w: 3.2, op: 'mul', value: 5, color: 'yellow', slide: { amp: 3, period: 5.4, phase: 1.5 } },
       // The plunger lane: one generous gate for anyone who gives up the middle.
       { u: 6.05, z: -18.5, w: 2.6, op: 'add', value: 4, color: 'blue', upgrade: { every: 60, max: 6 } },
-      { u: -1, z: -27, w: 3.1, op: 'mul', value: 6, color: 'red', slide: { amp: 3.4, period: 6.3, phase: 3 } },
+      { u: -1, z: -27, w: 3.1, op: 'mul', value: 6, color: 'purple', slide: { amp: 3.4, period: 6.3, phase: 3 } },
     ],
     crates: [
       { u: 6.05, z: -10, hp: 12, reward: 'twin' },
@@ -407,23 +419,24 @@ export const LEVELS: LevelDef[] = [
     bosses: [
       { kind: 'robot', name: 'Tilt Bot', hp: 170, melt: 19, u: 4.6, z: -34, scale: 0.66, advance: 0.22, roarEvery: 11, minions: 9 },
       // The only main boss that walks: a slow crowd lets it reach the cannon.
-      { kind: 'robot', name: 'Jackpot Robot', hp: 1100, melt: 28, u: 0, z: -39.8, scale: 1.4, main: true, crown: true, advance: 0.07, attacks: ['slam', 'shock'], roarEvery: 7, minions: 106 },
+      { kind: 'robot', name: 'Jackpot Robot', hp: 960, melt: 28, u: 0, z: -39.8, scale: 1.4, main: true, crown: true, advance: 0.07, attacks: ['boulder', 'slam', 'boulder', 'shock'], roarEvery: 7, minions: 82 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 80, over: 8, brutes: 2 },
-      { at: 25, n: 245, over: 10, brutes: 4 },
-      { at: 38, n: 425, over: 11, brutes: 7 },
-      { at: 50, n: 550, over: 12, brutes: 10 },
+      { at: 13, n: 72, over: 8, brutes: 2, flankers: 4 },
+      { at: 25, n: 195, over: 10, brutes: 4, flankers: 6 },
+      { at: 38, n: 350, over: 11, brutes: 7, flankers: 8 },
+      { at: 50, n: 470, over: 12, brutes: 10, flankers: 10 },
       // Steering well wins before this one lands; a cannon that never moves is still here.
-      { at: 61, n: 760, over: 11, brutes: 16 },
+      { at: 61, n: 760, over: 11, brutes: 16, flankers: 12 },
     ],
     loop: 9,
     enemyStrip: { u0: -4.6, u1: 4, z0: -4, z1: -27 },
   },
   {
     name: 'Moonbase Finale',
-    tip: 'the portal skips the red gates. Fill the dish to fire a laser.',
+    tip: 'the portal skips the red hazard gates. Fill the dish to laser the boss.',
+    objective: { id: 'laserBoss', label: 'Hit Captain Squid with the Laser' },
     biome: 'moon',
     lane: {
       half: (z) => 7.4 - 0.9 * smooth(-20, -24, z) + 1 * smooth(-30, -35, z),
@@ -439,7 +452,7 @@ export const LEVELS: LevelDef[] = [
       { u: -1.9, z: -18.5, w: 2.8, op: 'mul', value: 4, color: 'yellow', slide: { amp: 2.2, period: 5.6, phase: 2 } },
       { u: 2, z: -18.5, w: 2.6, op: 'add', value: 2, color: 'blue' },
       { u: -0.6, z: -22, w: 3, op: 'div', value: 2, color: 'hazard', slide: { amp: 2.6, period: 4.1, phase: 1 } },
-      { u: -1.8, z: -28, w: 3.2, op: 'mul', value: 7, color: 'red', slide: { amp: 2.4, period: 6.4, phase: 1 } },
+      { u: -1.8, z: -28, w: 3.2, op: 'mul', value: 7, color: 'purple', slide: { amp: 2.4, period: 6.4, phase: 1 } },
       { u: 3.9, z: -28, w: 2.8, op: 'add', value: 4, color: 'blue', slide: { amp: 1.3, period: 5, phase: 2 } },
     ],
     crates: [
@@ -459,12 +472,12 @@ export const LEVELS: LevelDef[] = [
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
-      { at: 13, n: 76, over: 8, brutes: 2 },
-      { at: 25, n: 208, over: 10, brutes: 4 },
-      { at: 37, n: 335, over: 11, brutes: 8 },
-      { at: 50, n: 450, over: 12, brutes: 11 },
+      { at: 13, n: 76, over: 8, brutes: 2, flankers: 4 },
+      { at: 25, n: 208, over: 10, brutes: 4, flankers: 8 },
+      { at: 37, n: 335, over: 11, brutes: 8, flankers: 10 },
+      { at: 50, n: 450, over: 12, brutes: 11, flankers: 10 },
       // As on Pinball Alley, only a slow game meets this one.
-      { at: 60, n: 850, over: 11, brutes: 16 },
+      { at: 60, n: 850, over: 11, brutes: 16, flankers: 12 },
     ],
     loop: 9.5,
     enemyStrip: { u0: -4.3, u1: 3.4, z0: -4, z1: -24 },

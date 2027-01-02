@@ -1,6 +1,5 @@
 import type { Game } from './Game';
 import { propU } from './Gadgets';
-import { MODES } from './Modes';
 import type { ModeId } from './Modes';
 import { boostAt } from './UnitSystem';
 
@@ -69,14 +68,25 @@ export class Autopilot {
   }
 
   private pickMode(game: Game) {
+    const unlocked = game.unlockedModes();
+    const has = (id: ModeId) => unlocked.includes(id);
     const main = game.bosses.find((b) => b.def.main && b.hp > 0);
+    const e = game.units.enemies;
+    let flankThreat = false;
+    for (let i = 0; i < e.n; i++) {
+      if (e.hp[i] > 0 && e.troop[i] === 1 && e.z[i] > -16) {
+        flankThreat = true;
+        break;
+      }
+    }
     let next: ModeId = 'standard';
-    if (game.towers.some((t) => t.alive && t.hp < t.def.hp)) next = 'bomber';
-    else if (main && main.shield > 0) next = 'bomber';
-    else if (main && main.roar >= 0 && main.attack) next = 'shield';
-    else if (game.level.gates.filter((g) => Math.abs(g.z + 10) < 8).length >= 2) next = Math.random() < 0.55 ? 'spread' : 'standard';
-    else if (game.enemyFront() > -14) next = 'shield';
-    else next = MODES[(Math.random() * 3) | 0].id;
+    if (flankThreat && has('spread')) next = has('bomber') && Math.random() < 0.35 ? 'bomber' : 'spread';
+    else if (game.towers.some((t) => t.alive && t.hp < t.def.hp) && has('bomber')) next = 'bomber';
+    else if (main && main.shield > 0 && has('bomber')) next = 'bomber';
+    else if (main && main.roar >= 0 && main.attack === 'slam' && has('shield')) next = 'shield';
+    else if (game.level.gates.filter((g) => Math.abs(g.z + 10) < 8).length >= 2 && has('spread')) next = Math.random() < 0.55 ? 'spread' : 'standard';
+    else if (game.enemyFront() > -14 && game.units.friends.n > 35 && has('shield')) next = 'shield';
+    else next = unlocked[(Math.random() * unlocked.length) | 0] ?? 'standard';
     if (next !== game.mode) game.setMode(next);
   }
 
@@ -99,6 +109,12 @@ export class Autopilot {
       // Crowd control is worth its bricks once the swarm is within its reach.
       else if (CROWD_CONTROL.has(p.def.kind) && ready && game.clock > 8 && front > p.def.z - 6 && game.units.enemies.n > 30) worth += 14;
       else if (p.def.kind === 'toaster' && ready && game.clock > 6) worth += 5;
+    }
+    // Intercept fast flank runners closing in on the barricade bricks without abandoning early gate ramps.
+    const e = game.units.enemies;
+    for (let i = 0; i < e.n; i++) {
+      if (e.hp[i] <= 0 || e.troop[i] !== 1 || e.z[i] < -13) continue;
+      if (Math.abs(e.u[i] - u) < 1.8) worth += 10 + (e.z[i] + 13) * 1.6;
     }
     // Only hunt outposts once a real swarm exists — early chase walks into red gates empty-handed.
     if (game.units.strength > 50 || game.clock > 18) {

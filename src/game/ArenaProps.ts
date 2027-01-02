@@ -1,8 +1,9 @@
-import { Group, MathUtils, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
+import { CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, PlaneGeometry, RingGeometry } from 'three';
 import type { Object3D } from 'three';
 import { buildGadget, buildPortalExit, gadgetNeed, isGadget } from './Gadgets';
 import type { GadgetKind } from './Gadgets';
 import { Kit } from './Kit';
+import type { BossAttack } from './LevelData';
 import { plastic } from './ToyModels';
 
 /** TNT, switch and bounce pad live here; the later levels' toys are in Gadgets.ts. */
@@ -122,53 +123,159 @@ export function buildProp(def: PropDef): ArenaProp {
   return { def, model, alive: true, on: false, cool: 0, hitFlash: 0, u: def.u, left: gadgetNeed(def), active: 0, tick: 0, angle: 0.4, spin: 1.1, shown: -1, parts, fields, exit };
 }
 
-/** Red danger ring used as a boss attack telegraph on the lane. */
+/**
+ * Distinct boss attack telegraphs whose exact world footprint matches the hitbox:
+ * - slam: solid expanding ring (unit radius 1.0 -> scaled by r)
+ * - boulder: bullseye target reticle with crosshairs + shrinking lock ring (unit radius 1.0 -> scaled by r)
+ * - shock: horizontal advancing warning band (unit 2x2 -> scaled by halfW, halfD)
+ */
 export function buildTelegraph() {
-  const mat = new MeshBasicMaterial({ color: '#ff3a2f', transparent: true, opacity: 0.55, depthWrite: false });
-  const ring = new Mesh(new RingGeometry(0.6, 1.55, 40), mat);
-  ring.rotation.x = -Math.PI / 2;
-  const fill = new Mesh(new RingGeometry(0.01, 0.6, 28), mat.clone());
-  fill.material.opacity = 0.28;
-  fill.rotation.x = -Math.PI / 2;
   const g = new Group();
-  g.add(ring, fill);
   g.visible = false;
-  return { group: g, ring, fill, mat, pulse(t: number, strength: number) {
-    const s = 1 + Math.sin(t * 14) * 0.08 * strength;
-    ring.scale.setScalar(s);
-    mat.opacity = 0.35 + 0.35 * strength;
-  } };
+
+  // --- Slam: solid expanding ring ---
+  const slam = new Group();
+  const slamOuterMat = new MeshBasicMaterial({ color: '#ff3a2f', transparent: true, opacity: 0.72, depthWrite: false });
+  const slamOuter = new Mesh(new RingGeometry(0.86, 1.0, 48), slamOuterMat);
+  slamOuter.rotation.x = -Math.PI / 2;
+  const slamBaseMat = new MeshBasicMaterial({ color: '#ff5a2a', transparent: true, opacity: 0.22, depthWrite: false });
+  const slamBase = new Mesh(new CircleGeometry(1.0, 44), slamBaseMat);
+  slamBase.rotation.x = -Math.PI / 2;
+  slamBase.position.y = -0.01;
+  const slamWaveMat = new MeshBasicMaterial({ color: '#ff9a2e', transparent: true, opacity: 0.45, depthWrite: false });
+  const slamWave = new Mesh(new CircleGeometry(1.0, 44), slamWaveMat);
+  slamWave.rotation.x = -Math.PI / 2;
+  slamWave.position.y = 0.01;
+  slam.add(slamBase, slamWave, slamOuter);
+  slam.visible = false;
+
+  // --- Boulder: bullseye circle + crosshairs ---
+  const boulder = new Group();
+  const rockOuterMat = new MeshBasicMaterial({ color: '#ff2b2b', transparent: true, opacity: 0.85, depthWrite: false });
+  const rockOuter = new Mesh(new RingGeometry(0.9, 1.0, 48), rockOuterMat);
+  rockOuter.rotation.x = -Math.PI / 2;
+  const rockFillMat = new MeshBasicMaterial({ color: '#ff3a2f', transparent: true, opacity: 0.24, depthWrite: false });
+  const rockFill = new Mesh(new CircleGeometry(1.0, 44), rockFillMat);
+  rockFill.rotation.x = -Math.PI / 2;
+  rockFill.position.y = -0.01;
+  const rockInnerMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.88, depthWrite: false });
+  const rockInner = new Mesh(new RingGeometry(0.32, 0.44, 36), rockInnerMat);
+  rockInner.rotation.x = -Math.PI / 2;
+  rockInner.position.y = 0.015;
+  const rockCenter = new Mesh(new CircleGeometry(0.14, 24), rockInnerMat);
+  rockCenter.rotation.x = -Math.PI / 2;
+  rockCenter.position.y = 0.02;
+  const rockLockMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false });
+  const rockLock = new Mesh(new RingGeometry(0.92, 1.0, 40), rockLockMat);
+  rockLock.rotation.x = -Math.PI / 2;
+  rockLock.position.y = 0.025;
+  // Crosshair ticks along ±X and ±Z
+  const tickMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.9, depthWrite: false });
+  for (const [x, z, w, h] of [
+    [0.68, 0, 0.56, 0.09],
+    [-0.68, 0, 0.56, 0.09],
+    [0, 0.68, 0.09, 0.56],
+    [0, -0.68, 0.09, 0.56],
+  ]) {
+    const tick = new Mesh(new PlaneGeometry(w, h), tickMat);
+    tick.rotation.x = -Math.PI / 2;
+    tick.position.set(x, 0.02, z);
+    boulder.add(tick);
+  }
+  boulder.add(rockFill, rockOuter, rockInner, rockCenter, rockLock);
+  boulder.visible = false;
+
+  // --- Shockwave: horizontal advancing warning strip (unit 2x2 plane) ---
+  const shock = new Group();
+  const shockFillMat = new MeshBasicMaterial({ color: '#ff3a2f', transparent: true, opacity: 0.24, depthWrite: false });
+  const shockFill = new Mesh(new PlaneGeometry(2, 2), shockFillMat);
+  shockFill.rotation.x = -Math.PI / 2;
+  const shockEdgeMat = new MeshBasicMaterial({ color: '#ff6a4a', transparent: true, opacity: 0.82, depthWrite: false });
+  const shockTop = new Mesh(new PlaneGeometry(2, 0.14), shockEdgeMat);
+  shockTop.rotation.x = -Math.PI / 2;
+  shockTop.position.set(0, 0.015, -0.93);
+  const shockBot = new Mesh(new PlaneGeometry(2, 0.14), shockEdgeMat);
+  shockBot.rotation.x = -Math.PI / 2;
+  shockBot.position.set(0, 0.015, 0.93);
+  const shockBarMat = new MeshBasicMaterial({ color: '#ffcf2e', transparent: true, opacity: 0.78, depthWrite: false });
+  const shockBar = new Mesh(new PlaneGeometry(2, 0.24), shockBarMat);
+  shockBar.rotation.x = -Math.PI / 2;
+  shockBar.position.set(0, 0.02, -0.88);
+  shock.add(shockFill, shockTop, shockBot, shockBar);
+  shock.visible = false;
+
+  g.add(slam, boulder, shock);
+  for (const child of [slam, boulder, shock]) child.traverse((o) => { o.renderOrder = 6; });
+
+  return {
+    group: g,
+    setZone(kind: BossAttack, x: number, y: number, z: number, r: number, halfW: number, halfD: number, wind: number, t: number) {
+      g.visible = true;
+      g.position.set(x, y, z);
+      slam.visible = kind === 'slam';
+      boulder.visible = kind === 'boulder';
+      shock.visible = kind === 'shock';
+      const blink = 0.85 + 0.15 * Math.sin(t * 20);
+      if (kind === 'slam') {
+        slam.scale.set(r, 1, r);
+        const expand = MathUtils.clamp(0.12 + wind * 0.88, 0.12, 1);
+        slamWave.scale.setScalar(expand);
+        slamWaveMat.opacity = 0.22 + 0.42 * wind;
+        slamOuterMat.opacity = (0.55 + 0.4 * wind) * blink;
+      } else if (kind === 'boulder') {
+        boulder.scale.set(r, 1, r);
+        const lock = Math.max(0.14, 1 - wind * 0.86);
+        rockLock.scale.setScalar(lock);
+        rockLockMat.opacity = 0.55 + 0.4 * wind;
+        rockFillMat.opacity = 0.18 + 0.24 * wind;
+        rockOuterMat.opacity = (0.65 + 0.35 * wind) * blink;
+      } else {
+        shock.scale.set(halfW, 1, halfD);
+        // Sweeps from back (-1, boss side) toward front (+1, cannon side) across the exact band.
+        shockBar.position.z = -0.88 + wind * 1.76;
+        shockFillMat.opacity = 0.2 + 0.22 * wind;
+        shockEdgeMat.opacity = (0.65 + 0.3 * wind) * blink;
+      }
+    },
+    hide() {
+      g.visible = false;
+    },
+  };
 }
 
-/** Glowing toy-brick boss shield shell + exposed weak core. */
+/** Glowing toy-brick boss shield shell (rotates) + exposed weak core (fixed dead-center in front of boss). */
 export function buildBossShield(scale: number) {
   const shell = new Group();
   const k = new Kit();
   k.brick(2.8 * scale, 2.2 * scale, 2.4 * scale, '#54cdfa', 0, 1.2 * scale, 0, { pitch: 0.2, bevel: 0.08 });
   const mesh = new Mesh(k.build(), plastic.clone());
   (mesh.material as typeof plastic).transparent = true;
-  (mesh.material as typeof plastic).opacity = 0.55;
+  (mesh.material as typeof plastic).opacity = 0.52;
   (mesh.material as typeof plastic).emissive.set('#54cdfa');
   (mesh.material as typeof plastic).emissiveIntensity = 0.55;
   shell.add(mesh);
 
+  // Weak core sits directly on `shell` (non-rotating) facing the player at z = +1.25 * scale so visual === hitbox.
   const coreKit = new Kit();
-  coreKit.brick(0.7 * scale, 0.7 * scale, 0.7 * scale, '#ff6ad5', 0, 1.3 * scale, 1.1 * scale, { pitch: 0.4 });
+  coreKit.brick(0.76 * scale, 0.76 * scale, 0.55 * scale, '#ff6ad5', 0, 0, 0, { pitch: 0.4 });
   const core = new Mesh(coreKit.build(), plastic.clone());
+  core.position.set(0, 1.3 * scale, 1.25 * scale);
   (core.material as typeof plastic).emissive.set('#ff6ad5');
-  (core.material as typeof plastic).emissiveIntensity = 0.9;
+  (core.material as typeof plastic).emissiveIntensity = 0.95;
   shell.add(core);
   shell.visible = false;
   return {
     group: shell,
+    mesh,
     core,
     set(on: boolean, t: number) {
       shell.visible = on;
       if (!on) return;
-      shell.rotation.y = t * 1.2;
-      const pulse = 0.7 + 0.3 * Math.sin(t * 8);
+      mesh.rotation.y = t * 1.2;
+      mesh.scale.setScalar(0.96 + 0.04 * Math.sin(t * 5));
+      const pulse = 0.78 + 0.35 * Math.sin(t * 9);
       (core.material as typeof plastic).emissiveIntensity = pulse;
-      shell.scale.setScalar(0.95 + 0.05 * Math.sin(t * 5));
+      core.scale.setScalar(0.96 + 0.08 * Math.sin(t * 9));
     },
   };
 }

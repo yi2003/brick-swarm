@@ -130,7 +130,7 @@ const human = (levels) => async () => {
             if (gate.def.color === 'blue' || gate.state.op === 'add') s += 12;
             else if (gate.state.op === 'mul' && gate.def.color !== 'hazard') s += gate.state.value * 1.8;
             else if (gate.def.color === 'hazard' || gate.state.op === 'sub' || gate.state.op === 'div') s -= 18;
-            else if (gate.def.color === 'red') s += 2;
+            else if (gate.def.color === 'purple') s += 2;
           });
           if (g.units.strength > 18) {
             for (const c of g.crates) if (c.hp > 0 && Math.abs(c.def.u - u) < 1.5) s += 4;
@@ -392,8 +392,9 @@ const parts = {
       check(false, 'touch drag aims and fires', String(e));
     }
     check(await p.evaluate(() => (brickSwarm.autoFire = false, advance(2), !brickSwarm.firing)), 'lifting the finger stops firing');
-    await p.locator('.side .stud').nth(2).tap();
-    check(await p.evaluate(() => brickSwarm.levelIndex === 2), 'level buttons work by touch');
+    await p.locator('.menu-btn').tap();
+    await p.locator('.level-tile[data-level="2"]').tap();
+    check(await p.evaluate(() => brickSwarm.levelIndex === 2), 'level buttons work by touch in pause menu');
   },
 
   /** Nobody gets past the closed drawbridge, and unaimed fire does not win. */
@@ -468,12 +469,14 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'heavyHit', 'shieldBreak', 'partBreak', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
+      for (const k of ['slam', 'boulder', 'shock']) a.telegraph(k);
+      for (const m of ['standard', 'spread', 'shield', 'bomber']) a.fire(m);
       a.gate(3);
       a.gate(10);
       return { state: a.ctx.state, played: Object.keys(a.last).length };
     });
-    check(r.state === 'running' && r.played >= 30, 'all sounds play after the first click', `${r.played} voices`);
+    check(r.state === 'running' && r.played >= 35, 'all sounds play after the first click', `${r.played} voices`);
   },
 
   async frames() {
@@ -489,12 +492,16 @@ const parts = {
     }
   },
 
-  /** Mode HUD + hotkeys change troop colour / fire pattern. */
+  /** Mode HUD + hotkeys change troop colour / fire pattern, with progressive unlocks L1->L4. */
   async modes() {
     const p = await open({ width: 540, height: 960 });
     const r = await p.evaluate(() => {
       const g = brickSwarm;
       g.load(0);
+      const l1Unlocked = g.unlockedModes();
+      const l1Hidden = ['spread', 'shield', 'bomber'].every((id) => document.querySelector(`.mode[data-mode="${id}"]`).hidden);
+      // Level 5 has all 4 modes unlocked and no drawbridge blocking the initial volley.
+      g.load(4);
       g.state = 'playing';
       const out = [];
       for (const [key, id] of [['KeyQ', 'standard'], ['KeyW', 'spread'], ['KeyE', 'shield'], ['KeyT', 'bomber']]) {
@@ -508,18 +515,19 @@ const parts = {
         const troops = Array.from(f.troop.subarray(0, f.n));
         out.push({ id: g.mode, n: f.n, troop: troops[0] ?? -1, hud: document.querySelector(`.mode[data-mode="${id}"]`).classList.contains('on') });
         g.autoFire = false;
-        g.load(0);
+        g.load(4);
         g.state = 'playing';
       }
-      return out;
+      return { l1Unlocked, l1Hidden, out };
     });
     await p.keyboard.press('KeyW');
     await p.evaluate(() => (brickSwarm.state = 'playing', brickSwarm.autoFire = true, advance(25)));
     await p.screenshot({ path: `${shots}mode-switcher.png` });
-    check(r.every((x) => x.hud), 'mode buttons highlight the active troop');
-    check(r.find((x) => x.id === 'spread').n >= 3, 'spread fires a wide fan', r.find((x) => x.id === 'spread').n);
-    check(r.find((x) => x.id === 'shield').troop === 1, 'shield mode spawns tank bricks');
-    check(r.find((x) => x.id === 'bomber').troop === 2, 'bomber mode spawns blast bricks');
+    check(r.l1Unlocked.length === 1 && r.l1Unlocked[0] === 'standard' && r.l1Hidden, 'level 1 only unlocks Rapid mode', JSON.stringify(r.l1Unlocked));
+    check(r.out.every((x) => x.hud), 'mode buttons highlight the active troop');
+    check(r.out.find((x) => x.id === 'spread').n >= 3, 'spread fires a wide fan', r.out.find((x) => x.id === 'spread').n);
+    check(r.out.find((x) => x.id === 'shield').troop === 1, 'shield mode spawns tank bricks');
+    check(r.out.find((x) => x.id === 'bomber').troop === 2, 'bomber mode spawns blast bricks');
   },
 
   /** Arena TNT chains, switches flip, bounce pads vault. */
@@ -702,13 +710,13 @@ const parts = {
     check(r.bumper.paid && r.bumper.golden >= 10, 'bumper pays a jackpot', j(r.bumper));
     check(r.spinner.left < 75 && r.spinner.top > 2.5, 'bricks wind the spinner up and it smashes monsters', j(r.spinner));
     check(r.portal.n === 9 && r.portal.past === 9 && r.portal.golden === 3, 'portal carries bricks past the gates, every third one golden', j(r.portal));
-    check(r.laser.beam && r.laser.off && r.laser.left < 90, 'laser sweeps the lane, then switches off', j(r.laser));
+    check(r.laser.beam && r.laser.off && r.laser.left < 90 && r.laser.after < r.laser.hp, 'laser sweeps the lane, hits Captain Squid, then switches off', j(r.laser));
     check(r.sway.side > 2.5 && r.sway.same, 'the crab steps sideways with its hit area', j(r.sway));
     const late = r.kinds.slice(3).flat();
     check(new Set(late).size === late.length && late.every((k) => !r.kinds.slice(0, 3).flat().includes(k)), 'levels 4 to 8 each have toys no other level uses', j(r.kinds));
   },
 
-  /** Boss telegraphs, phase 2 shield, and weak-core damage. */
+  /** Boss telegraphs, phase 2 shield, fixed weak core, L6 dismantling & stagger, and mobile portrait UI. */
   async bosses() {
     const p = await open({ width: 900, height: 700, query: 'level=1' });
     const r = await p.evaluate(() => {
@@ -725,16 +733,131 @@ const parts = {
       advance(30);
       const tag = document.querySelector('.phase-tag').textContent.includes('PHASE');
       const shielded = b.phase === 2 && b.shield > 0 && b.shell.group.visible;
+      // Weak core must remain fixed in front of boss (shell group itself does NOT rotate; only outer mesh rotates).
+      const coreFixed = b.shell.group.rotation.y === 0 && b.shell.core.position.x === 0 && b.shell.core.position.z > 0 && Math.abs(b.shell.mesh.rotation.y) > 0.1;
       if (b.hp > 0) {
         b.roarIn = 0;
         advance(16);
       }
-      return { tele, shielded, tag, shield: b.shield, hp: b.hp, phase: b.phase, attack: b.attack, shell: b.shell.group.visible, grace: b.shieldGrace };
+      return { tele, shielded, tag, coreFixed, shield: b.shield, hp: b.hp, phase: b.phase, attack: b.attack, shell: b.shell.group.visible, grace: b.shieldGrace };
     });
     await p.screenshot({ path: `${shots}boss-phase-shield.png` });
     check(r.tele, 'boss wind-up shows a telegraph', String(r.attack));
     check(r.phase === 2 && r.tag, 'phase 2 HUD tag appears', `phase ${r.phase}, hp ${r.hp}`);
     check(r.shielded, 'phase 2 raises a toy-brick shield', `shield ${r.shield}, grace ${r.grace?.toFixed?.(2)}`);
+    check(r.coreFixed, 'pink weak core stays fixed at center front while outer shield rotates');
+  },
+
+  /** Upgrades verification: telegraph alignment, L6 claws + stagger burst, portrait 390x844 layout, save persistence. */
+  async polish() {
+    const p = await open({ width: 390, height: 844, touch: true });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      // 1) L6 Skillet Crab telegraph alignment + claw detachment + 3s stagger burst
+      g.load(5);
+      g.state = 'playing';
+      const crab = g.bosses[0];
+      crab.roarIn = 0;
+      advance(15);
+      const crabZone = crab.attackZone;
+      const crabTelePos = { x: crab.telegraph.group.position.x, z: crab.telegraph.group.position.z };
+      const crabExpectedX = g.lane.x(crabZone.u, crabZone.z);
+      const crabAligned = Math.hypot(crabTelePos.x - crabExpectedX, crabTelePos.z - crabZone.z) < 0.05;
+
+      // Drop crab below 2/3 HP -> left claw pops off + 3s stagger lifts melt cap!
+      crab.hp = Math.ceil(crab.def.hp * 0.67);
+      for (let i = 0; i < 4; i++) g.units.friends.add(crab.u, crab.z + crab.target.r - 0.1, 2, false, 0, 0, 0);
+      advance(12);
+      const detached1 = crab.detached;
+      const staggered = crab.stagger > 1.5;
+      const hpBeforeBurst = crab.hp;
+      // Dump 40 soldiers into staggered crab — without stagger melt=29 would cap this to ~12 dmg; with stagger it bursts!
+      for (let i = 0; i < 40; i++) g.units.friends.add(crab.u + (i % 5 - 2) * 0.2, crab.z + crab.target.r - 0.2, 2, false);
+      advance(15);
+      const burstDmg = hpBeforeBurst - crab.hp;
+
+      // Drop crab below 1/3 HP (after Phase 2 shield is down) -> right claw pops off too
+      crab.phase = 2;
+      crab.shield = 0;
+      crab.shieldGrace = 0;
+      crab.hp = Math.ceil(crab.def.hp * 0.34);
+      for (let i = 0; i < 4; i++) g.units.friends.add(crab.u, crab.z + crab.target.r - 0.1, 3, false, 0, 0, 0);
+      advance(12);
+      const detached2 = crab.detached;
+
+      // 2) L8 Captain Squid boulder alignment + 1.0s windup + deterministic hit
+      g.load(7);
+      g.state = 'playing';
+      const squid = g.bosses.find((b) => b.def.main);
+      squid.roars = 2; // 3rd entry in ['shock', 'slam', 'boulder']
+      squid.roarIn = 0;
+      advance(20);
+      const rockZone = squid.attackZone;
+      const rockAligned = rockZone?.kind === 'boulder' && rockZone.windup === 1.0 && Math.hypot(squid.telegraph.group.position.x - g.lane.x(rockZone.u, rockZone.z), squid.telegraph.group.position.z - rockZone.z) < 0.05;
+      // Advance to just before the 1.0s impact, then place 6 soldiers inside the bullseye; all 6 must take 100% lethal hit.
+      advance(38);
+      g.units.friends.n = 0;
+      for (let i = 0; i < 6; i++) g.units.friends.add(rockZone.u + (i - 2.5) * 0.3, rockZone.z + 0.2, 1, false, 0xffffffff);
+      advance(6);
+      const rockDeterministic = g.units.friends.n === 0;
+
+      // 3) Buff gates vs hazard gates colors
+      const nonHazardRed = g.level.gates.some((gt) => gt.color === 'red' && gt.op !== 'sub' && gt.op !== 'div');
+      const hasPurpleBuff = g.level.gates.some((gt) => gt.color === 'purple' && gt.op === 'mul');
+
+      // 4) Portrait 390x844 UI non-overlap with long toast visible
+      g.load(5);
+      g.state = 'playing';
+      g.hud.showToast('STAGGERED! 3s BURST!', 'Left Claw snapped off · Unleash full swarm damage now!', 5);
+      advance(2);
+      const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+      const rTop = rect('.top');
+      const rSide = rect('.side');
+      const rTools = rect('.tools');
+      const rToast = rect('.toast');
+      const rCombat = rect('.combat');
+      const rModes = rect('.modes');
+      const uiClean = !overlaps(rToast, rTop) && !overlaps(rToast, rSide) && !overlaps(rToast, rTools) && !overlaps(rCombat, rModes) && rToast.right <= innerWidth && rToast.left >= 0;
+
+      // 5) Lose card has real cause & NO Space/R prompt
+      g.lives = 1;
+      g.units.spawnEnemy(0, -1, false, false, true);
+      advance(95);
+      const loseDetail = document.querySelector('.card p').textContent;
+      const loseOk = g.state === 'lost' && /flank/i.test(loseDetail) && !/Space|R\b/.test(loseDetail);
+
+      // 6) Win card: 2-choice mod, NO 8s auto-advance, localStorage persistence
+      g.load(0);
+      g.state = 'playing';
+      g.demo = false;
+      const boss = g.bosses[0];
+      boss.hp = 1;
+      boss.stagger = 2;
+      g.units.friends.add(boss.u, boss.z + boss.target.r - 0.1, 10, true);
+      advance(60 * 12); // 12 seconds (> old 8s auto-advance)
+      const stillOnWinCard = g.state === 'won' && document.querySelector('.card').classList.contains('show');
+      const modButtons = document.querySelectorAll('.mod-pick').length;
+      const secondMod = document.querySelectorAll('.mod-pick')[1];
+      const modId = secondMod?.dataset.mod;
+      secondMod?.click();
+      document.querySelector('.card .go')?.click();
+      advance(4);
+      const carriedToL2 = g.levelIndex === 1 && (g.mods.champion > 1 || g.mods.gateEvery5 > 0 || g.mods.shieldHp > 0 || g.mods.bomberBlast > 1 || g.mods.ultCharge > 1 || g.mods.fireRate > 1);
+      return { crabAligned, detached1, detached2, staggered, burstDmg, rockAligned, rockDeterministic, nonHazardRed, hasPurpleBuff, uiClean, loseOk, loseDetail, stillOnWinCard, modButtons, modId, carriedToL2 };
+    });
+    await p.reload();
+    await p.waitForFunction(() => window.brickSwarm);
+    const saved = await p.evaluate(() => brickSwarm.save.levels[0]);
+    check(r.crabAligned, 'L6 crab telegraph matches attackZone 100%');
+    check(r.detached1 === 1 && r.detached2 === 2, 'L6 crab detaches both claws at 2/3 and 1/3 HP', `${r.detached1}/${r.detached2}`);
+    check(r.staggered && r.burstDmg >= 60, 'L6 stagger lifts melt cap for swarm burst', `burst ${r.burstDmg} dmg`);
+    check(r.rockAligned && r.rockDeterministic, 'L8 boulder has 1.0s aligned bullseye & 100% hit', JSON.stringify({ aligned: r.rockAligned, det: r.rockDeterministic }));
+    check(!r.nonHazardRed && r.hasPurpleBuff, 'buff multiplier gates are purple, red reserved for hazards');
+    check(r.uiClean, 'portrait 390x844 HUD has zero overlap between top, menu, tools, toast, ult and modes');
+    check(r.loseOk, 'defeat card shows real failure cause without Space/R', r.loseDetail);
+    check(r.stillOnWinCard && r.modButtons === 2 && r.carriedToL2, 'win card waits for click, offers 2-choice mod and carries it to next level', JSON.stringify({ wait: r.stillOnWinCard, mods: r.modButtons, carried: r.carriedToL2 }));
+    check(saved?.cleared && saved.stars >= 1, 'localStorage preserves cleared level and star rating across reload', JSON.stringify(saved));
   },
 
   /** All three selectable ultimates fire and leave visible effects. */

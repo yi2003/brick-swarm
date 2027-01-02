@@ -70,7 +70,7 @@ export interface UnitEvents {
   block(block: number, damage: number, u: number, z: number): void;
   /** Returns false when the target cannot be hurt any faster; the soldier then bounces off and tries again. */
   target(target: number, damage: number, u: number, z: number, troop: number): boolean;
-  breach(u: number, size: number): void;
+  breach(u: number, size: number, troop?: number): void;
   /** Bomber brick detonated. */
   boom?(u: number, z: number, troop: number): void;
 }
@@ -266,13 +266,13 @@ class Crowd {
   }
 
   /** Writes matrices, tints and animation phases straight into the instance buffers. */
-  write(lane: Lane, time: number, dir: 1 | -1, cheer: boolean, size: number, bigSize: number, paint: (i: number, out: Float32Array, at: number) => void) {
+  write(lane: Lane, time: number, dir: 1 | -1, cheer: boolean, size: number, bigSize: number, paint: (i: number, out: Float32Array, at: number) => void, scaleOf?: (i: number) => number) {
     const { n, u, z, y, vu, phase, big, flash } = this;
     const M = this.mesh.instanceMatrix.array as Float32Array;
     const C = this.mesh.instanceColor!.array as Float32Array;
     const A = this.anim.array as Float32Array;
     for (let i = 0; i < n; i++) {
-      const s = big[i] ? bigSize : size;
+      const s = scaleOf ? scaleOf(i) : big[i] ? bigSize : size;
       const slope = lane.slopeAt(z[i]);
       const angle = cheer ? (dir < 0 ? Math.PI : 0) + Math.sin(time * 3 + phase[i]) * 0.3 : Math.atan(slope + dir * vu[i] * 0.12);
       const roll = Math.sin(time * 14 + phase[i]) * (dir > 0 ? 0.13 : 0.05);
@@ -329,8 +329,11 @@ export class UnitSystem {
   private readonly dir = { u: 0, z: 0 };
   private lane!: Lane;
   private level!: LevelDef;
-  /** Extra gate copies from roguelite upgrades. */
+  /** Extra gate copies from inter-level mods. */
   gateBonus = 0;
+  /** Extra soldier spawned every 5 positive gate passes (inter-level mod). */
+  gateEvery5 = 0;
+  private gatePassCount = 0;
   /** Bricks spawn with a ricochet charge when the upgrade is owned. */
   ricochet = false;
   /** Temporary boost strips from track switches. */
@@ -365,6 +368,8 @@ export class UnitSystem {
     this.cheer = 'none';
     this.enemyPace = 1;
     this.gateBonus = 0;
+    this.gateEvery5 = 0;
+    this.gatePassCount = 0;
     this.ricochet = false;
     this.extraBoosts = [];
     this.friendSpeed = 1;
@@ -396,10 +401,10 @@ export class UnitSystem {
   /** 1 = normal march; beacon glow can drop this toward 0 to freeze the swarm. */
   enemyPace = 1;
 
-  spawnEnemy(u: number, z: number, brute: boolean, thrown = false) {
+  spawnEnemy(u: number, z: number, brute: boolean, thrown = false, flanker = false) {
     const e = this.enemies;
     if (e.n >= CAPACITY) return;
-    const i = e.add(u, z, brute ? BRUTE_HP : 1, brute);
+    const i = e.add(u, z, brute ? BRUTE_HP : 1, brute, 0, flanker && !brute ? 1 : 0);
     e.vy[i] = thrown ? 5 + Math.random() * 3 : 3 + Math.random() * 2;
     e.y[i] = 0.6;
     if (thrown) {
@@ -511,28 +516,47 @@ export class UnitSystem {
     for (let i = 0; i < e.n; i++) {
       const u0 = e.u[i];
       const z0 = e.z[i];
-      let vu = this.friends.pull(e, i, 1);
-      if (strip && z0 < strip.z0 && z0 > strip.z1 - 9) {
-        if (u0 < strip.u0) vu = Math.max(1.6, vu);
-        else if (u0 > strip.u1) vu = Math.min(-1.6, vu);
+      const flanker = e.troop[i] === 1;
+      let vu = 0;
+      if (flanker) {
+        // Light fast flankers hug the outer edges of the active combat corridor and sprint for the barricade.
+        const side = u0 < 0 ? -1 : 1;
+        const rawEdge = side * Math.max(1.8, this.lane.halfAt(z0) - 1.15);
+        const edgeU = strip && z0 < strip.z0 && z0 > strip.z1 - 9
+          ? (side < 0 ? Math.max(rawEdge, strip.u0 + 0.2) : Math.min(rawEdge, strip.u1 - 0.2))
+          : rawEdge;
+        vu = Math.max(-4.5, Math.min(4.5, (edgeU - u0) * 3));
+      } else {
+        vu = this.friends.pull(e, i, 1);
+        if (strip && z0 < strip.z0 && z0 > strip.z1 - 9) {
+          if (u0 < strip.u0) vu = Math.max(1.6, vu);
+          else if (u0 > strip.u1) vu = Math.min(-1.6, vu);
+        }
+        // The last stretch is a charge at the cannon itself, which carries stragglers into its line of fire.
+        if (z0 > -10) vu = Math.max(-4.5, Math.min(4.5, (this.cannonU - u0) * 2));
       }
-      // The last stretch is a charge at the cannon itself, which carries stragglers into its line of fire.
-      if (z0 > -10) vu = Math.max(-4.5, Math.min(4.5, (this.cannonU - u0) * 2));
-      e.vu[i] += (vu - e.vu[i]) * Math.min(1, dt * 4);
+      e.vu[i] += (vu - e.vu[i]) * Math.min(1, dt * (flanker ? 7 : 4));
       e.u[i] += (e.vu[i] * 0.7 + e.ku[i]) * dt;
-      const speed = (e.big[i] ? 0.72 : 1) * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25) * this.enemyPace * slowAt(this.slows, u0, z0, 'enemy');
+      const mult = flanker ? 1.56 : e.big[i] ? 0.72 : 1;
+      const speed = mult * ENEMY_SPEED * (0.9 + e.shade[i] * 0.25) * this.enemyPace * slowAt(this.slows, u0, z0, 'enemy');
       e.z[i] = Math.max(SPAWN_Z - 1.5, z0 + (speed + e.kz[i]) * dt);
       this.settle(e, i, dt, drag);
       for (const k of this.blocks) {
         const r = e.big[i] ? 0.68 : 0.38;
         if (k.active && Math.abs(e.u[i] - k.u) < k.hw + r && Math.abs(e.z[i] - k.z) < k.hd + r) {
-          // Slide off the side nearest the open lane; in a sealed side lane they just queue behind the crate.
-          e.z[i] = Math.min(e.z[i], z0);
-          e.u[i] += (k.u > 0 ? -1 : 1) * 2.4 * dt;
+          if (flanker) {
+            // Agile light flankers hop over side crates instead of jamming behind them.
+            e.y[i] = Math.max(e.y[i], 1.85);
+            e.vy[i] = Math.max(e.vy[i], 2.5);
+          } else {
+            // Slide off the side nearest the open lane; in a sealed side lane they just queue behind the crate.
+            e.z[i] = Math.min(e.z[i], z0);
+            e.u[i] += (k.u > 0 ? -1 : 1) * 2.4 * dt;
+          }
         }
       }
       if (e.z[i] > CANNON_Z - 0.7 && e.hp[i] > 0) {
-        this.events.breach(e.u[i], e.big[i] ? 3 : 1);
+        this.events.breach(e.u[i], e.big[i] ? 3 : 1, e.troop[i]);
         e.hp[i] = 0;
       }
     }
@@ -579,7 +603,9 @@ export class UnitSystem {
       }
       f.flash[i] = 0.55;
       f.vy[i] = 3;
-      const bonus = this.gateBonus;
+      this.gatePassCount++;
+      const modExtra = this.gateEvery5 > 0 && this.gatePassCount % 5 === 0 ? this.gateEvery5 : 0;
+      const bonus = this.gateBonus + modExtra;
       const extra = (gate.op === 'mul' ? gate.value - 1 : gate.value) + bonus;
       const copySuper = gate.op === 'mul' && f.big[i] === 1;
       const room = Math.min(extra, FRIENDLY_CAP - f.n);
@@ -779,18 +805,32 @@ export class UnitSystem {
         C[o + 2] = green ? 0.38 * s : 0.92 * s;
       }
     });
-    e.write(this.lane, time, 1, this.cheer === 'enemies', 1.24, 2.4, (i, C, o) => {
-      const s = 0.85 + e.shade[i] * 0.3;
-      if (e.big[i] || e.shade[i] > 0.86) {
-        C[o] = 0.95 * s;
-        C[o + 1] = 0.17 * s;
-        C[o + 2] = 0.008;
-      } else {
-        C[o] = 0.13 * s;
-        C[o + 1] = 0.02 * s;
-        C[o + 2] = 0.36 * s;
-      }
-    });
+    e.write(
+      this.lane,
+      time,
+      1,
+      this.cheer === 'enemies',
+      1.24,
+      2.4,
+      (i, C, o) => {
+        const s = 0.85 + e.shade[i] * 0.3;
+        if (e.troop[i] === 1) {
+          // Fast light flanker — vivid electric lime-cyan so players spot flank rushes immediately.
+          C[o] = 0.2 * s;
+          C[o + 1] = 0.96 * s;
+          C[o + 2] = 0.45 * s;
+        } else if (e.big[i] || e.shade[i] > 0.86) {
+          C[o] = 0.95 * s;
+          C[o + 1] = 0.17 * s;
+          C[o + 2] = 0.008;
+        } else {
+          C[o] = 0.13 * s;
+          C[o + 1] = 0.02 * s;
+          C[o + 2] = 0.36 * s;
+        }
+      },
+      (i) => (e.big[i] ? 2.4 : e.troop[i] === 1 ? 0.96 : 1.24),
+    );
   }
 }
 
