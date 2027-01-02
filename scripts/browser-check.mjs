@@ -1068,6 +1068,7 @@ const parts = {
   /**
    * Narrow portrait HUD: ability + troop rows must fit inside 360×800 and 390×844,
    * with no button overlap and no occlusion of the player's cannon drag band.
+   * Explicitly charges the ultimate so the FIRE button (not just idle ULT) is on-screen.
    * Also asserts the redundant main-boss 3D HP bar is hidden while the top Boss card shows.
    */
   async portraitHud() {
@@ -1083,11 +1084,23 @@ const parts = {
         g.state = 'playing';
         // Unlock all troop modes so all 4 buttons are measurable.
         g.hud.setUnlockedModes(['standard', 'spread', 'shield', 'bomber']);
+        // Charge the ultimate so the fire control shows "FIRE!" — the regression only
+        // appeared in this state (class collision with the champion `.ready` banner).
+        g.ultMeter = 1;
+        g.ultTime = 0;
+        g.hud.setUltMeter(1, true, false);
         advance(4);
         const pad = 1;
         const inside = (box) => box.left >= -pad && box.right <= innerWidth + pad && box.top >= -pad && box.bottom <= innerHeight + pad;
         const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
         const contains = (box, x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+        const fireEl = document.querySelector('.ult-fire');
+        const fireLabel = fireEl?.querySelector('.ult-label')?.textContent?.trim() || '';
+        const fireStyle = fireEl ? getComputedStyle(fireEl) : null;
+        const fireBox = fireEl?.getBoundingClientRect();
+        const fireVisible = !!fireEl && !!fireBox && fireBox.width > 0 && fireBox.height > 0
+          && fireStyle.display !== 'none' && fireStyle.visibility !== 'hidden'
+          && Number(fireStyle.opacity) > 0.2 && inside(fireBox);
         const ults = [...document.querySelectorAll('.ult-pick, .ult-fire')].map((el) => ({
           label: el.textContent?.trim() || el.className,
           box: el.getBoundingClientRect(),
@@ -1112,6 +1125,9 @@ const parts = {
             for (const z of [-0.8, 0, 0.7]) cannonPts.push(g.project(g.cannonU + du, y, z));
           }
         }
+        const fireOverlapsCannon = fireBox
+          ? cannonPts.some((pt) => contains(fireBox, pt.x, pt.y))
+          : true;
         const cannonOccluded = cannonPts.some((pt) => contains(combat, pt.x, pt.y) || contains(modes, pt.x, pt.y));
         const lowestCannon = Math.max(...cannonPts.map((pt) => pt.y));
         const clearance = combat.top - lowestCannon;
@@ -1120,6 +1136,13 @@ const parts = {
         g.hud.showHint(false);
         advance(1);
         return {
+          fireLabel,
+          fireVisible,
+          fireBox: fireBox
+            ? { left: +fireBox.left.toFixed(1), right: +fireBox.right.toFixed(1), top: +fireBox.top.toFixed(1), bottom: +fireBox.bottom.toFixed(1), w: +fireBox.width.toFixed(1), h: +fireBox.height.toFixed(1) }
+            : null,
+          fireCharged: !!fireEl?.classList.contains('charged'),
+          fireOverlapsCannon,
           ultCount: ults.length,
           troopCount: troops.length,
           ultsFit: ults.every((u) => inside(u.box)),
@@ -1136,8 +1159,11 @@ const parts = {
         };
       });
       await p.screenshot({ path: `${shots}portrait-hud-l8-${name}.png` });
+      check(r.fireLabel === 'FIRE!' && r.fireCharged && r.fireVisible && !r.fireOverlapsCannon,
+        `portrait ${name}: FIRE button is visible, charged, in-bounds, and clear of the cannon`,
+        JSON.stringify({ label: r.fireLabel, charged: r.fireCharged, visible: r.fireVisible, fire: r.fireBox, fireOverlapsCannon: r.fireOverlapsCannon }));
       check(r.ultCount === 4 && r.troopCount === 4, `portrait ${name}: all 4 ability + 4 troop buttons present`, JSON.stringify({ ults: r.ultCount, troops: r.troopCount }));
-      check(r.ultsFit && r.troopsFit && r.rowsFit, `portrait ${name}: ability/troop buttons stay inside the viewport`, JSON.stringify({ combat: r.combat, modes: r.modes }));
+      check(r.ultsFit && r.troopsFit && r.rowsFit, `portrait ${name}: ability/troop buttons stay inside the viewport`, JSON.stringify({ combat: r.combat, modes: r.modes, fire: r.fireBox }));
       check(!r.buttonOverlap && !r.rowOverlap, `portrait ${name}: ability and troop buttons do not overlap`, JSON.stringify({ buttonOverlap: r.buttonOverlap, rowOverlap: r.rowOverlap }));
       check(!r.cannonOccluded && r.clearance >= 24, `portrait ${name}: bottom controls do not occlude the cannon`, JSON.stringify({ cannonY: r.cannonY, combatTop: r.combat.top, clearance: r.clearance }));
       check(r.barHidden, `portrait ${name}: main boss 3D HP bar is hidden while top Boss HUD shows`);

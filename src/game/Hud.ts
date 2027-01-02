@@ -278,7 +278,9 @@ export class Hud {
 
   setUltMeter(fill: number, ready: boolean, active: boolean) {
     this.ultFill.style.transform = `scaleX(${Math.min(1, Math.max(0, fill))})`;
-    this.ultFire.classList.toggle('ready', ready);
+    // Use `charged` — not `ready` — so this never matches the champion-launch `.ready` banner styles
+    // (left:50% / translateX(-50%)), which shoved the FIRE button off-screen on portrait.
+    this.ultFire.classList.toggle('charged', ready);
     this.ultFire.classList.toggle('active', active);
     const label = this.ultFire.querySelector('.ult-label');
     if (label) label.textContent = active ? 'GO!' : ready ? 'FIRE!' : 'ULT';
