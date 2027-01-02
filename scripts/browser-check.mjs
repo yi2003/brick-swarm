@@ -1369,26 +1369,55 @@ const parts = {
       advance(55);
       const jetGranted = !!g.jet && g.objectiveDone;
 
-      // 2) Thin Eye Beam ULT: narrow warning line (halfW <= 1.0), razor-thin fire, capped kills (<= 10), elites survive.
+      // 2) Thin Eye Beam ULT: narrow world-space line clears ALL regulars in the beam while sparing safe-side soldiers & 3-HP elites.
       g.units.enemies.n = 0;
       g.units.friends.n = 0;
+      for (const gt of g.gates) gt.state.active = false;
       g.enemyUltMeter = 1;
       advance(10);
       const beamWarn = g.enemyUltState === 'warning' && g.enemyUltKind === 'eyeBeam' && (g.enemyUltZone?.halfW ?? 9) <= 1.0;
       const beamU = g.enemyUltZone?.u ?? 0;
-      // Pack 35 regular soldiers + 6 elites along the beam line right before firing.
-      advance(60); // ~1.16s into 1.2s warning
-      for (let i = 0; i < 35; i++) g.units.friends.add(beamU + ((i % 3) - 1) * 0.25, -8 - i * 0.65, 1, false, 0xffffffff);
-      for (let i = 0; i < 6; i++) g.units.friends.add(beamU, -10 - i * 3, 3, i % 2 === 0, 0xffffffff, i % 2 === 1 ? 1 : 0);
-      advance(6); // fires thin beam!
+      // Advance to just before beam fires, then place 28 regulars along exact world-space beam line, 12 safe-side regulars, and 6 elites!
+      advance(56);
+      const eyeX = g.lane.x(boss.u, boss.z);
+      const endX = g.lane.x(beamU, -2.8);
+      for (let i = 0; i < 28; i++) {
+        const z = -6 - i * 0.95;
+        const frac = (z - boss.z) / (-2.8 - boss.z);
+        const targetX = eyeX + (endX - eyeX) * frac;
+        const u = targetX - g.lane.x(0, z);
+        g.units.friends.add(u, z, 1, false, 0xffffffff);
+      }
+      // 12 soldiers marching safely off to the side (must NOT be killed by the thin beam!)
+      const safeU = beamU >= 0 ? -4.5 : 4.5;
+      for (let i = 0; i < 12; i++) g.units.friends.add(safeU, -8 - i * 1.1, 1, false, 0xffffffff);
+      // 6 elites (3 HP Shield / Super Rapid) + 8 Bombers (4 regular + 4 Super Bombers!) along the beam
+      for (let i = 0; i < 6; i++) {
+        const z = -10 - i * 3;
+        const frac = (z - boss.z) / (-2.8 - boss.z);
+        const u = (eyeX + (endX - eyeX) * frac) - g.lane.x(0, z);
+        g.units.friends.add(u, z, 3, i % 2 === 0, 0xffffffff, i % 2 === 1 ? 1 : 0);
+      }
+      for (let i = 0; i < 8; i++) {
+        const z = -9 - i * 2.5;
+        const frac = (z - boss.z) / (-2.8 - boss.z);
+        const u = (eyeX + (endX - eyeX) * frac) - g.lane.x(0, z);
+        g.units.friends.add(u, z, i < 4 ? 2 : 6, i >= 4, 0xffffffff, 2); // troop=2 Bomber & Super Bomber
+      }
+      advance(12, (game) => game.enemyUltState === 'beam'); // fires thin beam!
       const beamFiring = g.enemyUltState === 'beam' && g.enemyUltCount === 1;
       const beamKills = g.lastLeapKills;
       let elitesLeft = 0;
+      let bombersLeft = 0;
+      let safeSideAlive = 0;
       for (let i = 0; i < g.units.friends.n; i++) {
-        if (g.units.friends.hp[i] > 0 && (g.units.friends.big[i] === 1 || g.units.friends.troop[i] === 1)) elitesLeft++;
+        if (g.units.friends.hp[i] <= 0) continue;
+        if (g.units.friends.troop[i] === 2) bombersLeft++;
+        else if (g.units.friends.big[i] === 1 || g.units.friends.troop[i] === 1) elitesLeft++;
+        else if (Math.abs(g.units.friends.u[i] - safeU) < 1.5) safeSideAlive++;
       }
 
-      // 3) Self-revival into Crimson Frenzy when base HP hits 0 -> rapid red eye beams -> burns out into Grey Decay -> death!
+      // 3) Self-revival into INVINCIBLE Crimson Frenzy -> immune to player hits + rapid red eye beams -> burns out into Grey Decay -> death!
       g.units.friends.n = 0;
       g.units.enemies.n = 0;
       boss.phase = 2;
@@ -1397,12 +1426,17 @@ const parts = {
       boss.shield = 0;
       boss.stagger = 0;
       boss.open = 20;
-      for (let i = 0; i < 6; i++) g.units.friends.add(boss.u, boss.z + boss.target.r - 0.1, 2, false, 0xffffffff);
-      advance(12);
+      for (let i = 0; i < 8; i++) g.units.friends.add(boss.u + ((i % 3) - 1) * 0.2, boss.z + boss.target.r - 0.1, 2, false, 0xffffffff);
+      advance(40, () => boss.frenzyState === 'frenzy');
       const revivedFrenzy = boss.frenzyState === 'frenzy' && boss.hp > 100 && g.state === 'playing' && document.querySelector('.boss-fill').classList.contains('frenzy');
+      // Verify INVINCIBILITY during Crimson Frenzy: slamming 40 x 5-HP soldiers deals 0 player damage (only tiny self-burn ticks).
+      const hpBeforeFrenzyBarrage = boss.hp;
+      for (let i = 0; i < 40; i++) g.units.friends.add(boss.u + ((i % 5) - 2) * 0.2, boss.z + boss.target.r - 0.1, 5, true, 0xffffffff);
+      advance(10); // ~0.16s -> self-burn only ~8 HP, whereas 200 player damage would drop HP massively if not invincible!
+      const frenzyInvincible = hpBeforeFrenzyBarrage - boss.hp < 20;
       const beamsAtFrenzyStart = g.enemyUltCount;
-      // Let Crimson Frenzy run for ~6s -> must fire rapid beams (>=2) and transition into Grey Decay!
-      advance(60 * 6);
+      // Let Crimson Frenzy run for ~5.3s -> must fire rapid beams (>=2) and transition into Grey Decay!
+      advance(60 * 5.5);
       const frenzyBeams = g.enemyUltCount - beamsAtFrenzyStart;
       const enteredDecay = boss.frenzyState === 'decay' && document.querySelector('.boss-fill').classList.contains('decay');
       const hpInDecay = boss.hp;
@@ -1410,7 +1444,7 @@ const parts = {
       advance(60 * 11, (game) => game.state !== 'playing');
       const decayedToWin = g.state === 'won' && boss.hp === 0;
 
-      return { isSky, isCyclops, jetGranted, beamWarn, beamFiring, beamKills, elitesLeft, revivedFrenzy, frenzyBeams, enteredDecay, hpInDecay, decayedToWin };
+      return { isSky, isCyclops, jetGranted, beamWarn, beamFiring, beamKills, elitesLeft, bombersLeft, safeSideAlive, revivedFrenzy, frenzyInvincible, frenzyBeams, enteredDecay, hpInDecay, decayedToWin };
     });
 
     // Capture 3 live portrait proof screenshots of Level 9: Normal Eye Beam, Crimson Frenzy, and Grey Decay!
@@ -1444,8 +1478,8 @@ const parts = {
     await p.screenshot({ path: `${shots}level9-grey-decay.png` });
 
     check(r.isSky && r.isCyclops && r.jetGranted, 'Level 9 Sky Island spawns Diamond Cyclops & Level-1 style Biplane bomber crate', JSON.stringify({ sky: r.isSky, cyclops: r.isCyclops, jet: r.jetGranted }));
-    check(r.beamWarn && r.beamFiring && r.beamKills <= 10 && r.elitesLeft === 6, 'Diamond Cyclops fires thin focused Eye Beam with capped kills (<=10) & elites survive', JSON.stringify({ warn: r.beamWarn, fire: r.beamFiring, kills: r.beamKills, elites: r.elitesLeft }));
-    check(r.revivedFrenzy && r.frenzyBeams >= 2, 'Boss self-revives into blazing Crimson Frenzy and fires rapid red Eye Beams', JSON.stringify({ revived: r.revivedFrenzy, beams: r.frenzyBeams }));
+    check(r.beamWarn && r.beamFiring && r.beamKills >= 32 && r.bombersLeft === 0 && r.safeSideAlive >= 10 && r.elitesLeft === 6, 'Diamond Cyclops thin Eye Beam vaporizes regulars & Bombers (incl. Super Bombers) while sparing safe side & Shield/Super tanks', JSON.stringify({ warn: r.beamWarn, fire: r.beamFiring, kills: r.beamKills, bombersLeft: r.bombersLeft, safe: r.safeSideAlive, elites: r.elitesLeft }));
+    check(r.revivedFrenzy && r.frenzyInvincible && r.frenzyBeams >= 2, 'Boss self-revives into INVINCIBLE Crimson Frenzy and fires rapid red Eye Beams', JSON.stringify({ revived: r.revivedFrenzy, invincible: r.frenzyInvincible, beams: r.frenzyBeams }));
     check(r.enteredDecay && r.decayedToWin, 'Crimson Frenzy burns out into ash-grey Decay Mode and crumbles to victory', JSON.stringify({ decay: r.enteredDecay, hpInDecay: Math.round(r.hpInDecay), won: r.decayedToWin }));
   },
 };

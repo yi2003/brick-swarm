@@ -253,7 +253,7 @@ export class Hud {
     this.bossFill.classList.toggle('frenzy', mode === 'frenzy');
     this.bossFill.classList.toggle('decay', mode === 'decay');
     if (mode === 'frenzy') {
-      this.phaseTag.textContent = 'CRIMSON FRENZY! · OVERDRIVE';
+      this.phaseTag.textContent = 'CRIMSON FRENZY! · INVINCIBLE';
       this.bossFill.classList.remove('staggered', 'shielded');
       return;
     }

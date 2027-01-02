@@ -1430,13 +1430,23 @@ export class Game {
       this.hud.setEnemyUlt(true, this.enemyUltMeter, isFrenzy ? 'warning' : 'charging', isFrenzy ? 'FRENZY BEAM!' : 'EYE BEAM');
       if (this.enemyUltMeter >= 1 && main.stagger <= 0) {
         const half = this.lane.halfAt(-14) - 1.1;
-        // Aim narrow thin line near player/swarm with subtle spread so frenzy beams slice distinct narrow lanes.
-        const spread = (Math.random() - 0.5) * (isFrenzy ? 3.8 : 2.2);
-        const beamU = MathUtils.clamp(this.cannonU * 0.7 + spread, -half, half);
+        // Aim thin beam toward the active advancing soldier column (or cannon if lane is sparse).
+        const f = this.units.friends;
+        let sumU = 0;
+        let cnt = 0;
+        for (let i = 0; i < f.n; i++) {
+          if (f.hp[i] > 0 && f.z[i] < -5 && f.z[i] > -34) {
+            sumU += f.u[i];
+            cnt++;
+          }
+        }
+        const targetU = cnt >= 6 ? sumU / cnt : this.cannonU;
+        const spread = (Math.random() - 0.5) * (isFrenzy ? 4.4 : 1.4);
+        const beamU = MathUtils.clamp(targetU + spread, -half, half);
         const halfW = 0.85; // Strictly narrow thin laser line!
         this.enemyUltState = 'warning';
         this.enemyUltKind = 'eyeBeam';
-        this.enemyUltDur = isFrenzy ? 0.55 : 1.2;
+        this.enemyUltDur = isFrenzy ? 0.55 : 1.15;
         this.enemyUltTimer = this.enemyUltDur;
         this.enemyUltZone = { shape: 'line', u: beamU, z: -20, halfW, halfD: 18, r: halfW, side: beamU < 0 ? -1 : 1 };
         this.audio.ultAlarm();
@@ -1466,12 +1476,14 @@ export class Game {
       this.enemyUltTimer -= dt;
       const p = MathUtils.clamp(1 - this.enemyUltTimer / Math.max(0.1, this.enemyUltDur), 0, 1);
       this.enemyUltVisual?.showEyeBeam(eyeX, eyeY, eyeZ, endX, floorY, endZ, z.halfW, true, p, time.value, isFrenzy);
+      // Continuously slice soldiers touching the active thin laser beam in world-space X!
+      this.sliceEyeBeam(main, z, eyeX, endX, endZ, isFrenzy, false);
       if (this.spark >= 2) {
         this.spark -= 2;
         const sz = -4 - Math.random() * 28;
         const frac = MathUtils.clamp((sz - main.z) / (endZ - main.z), 0, 1);
-        const su = MathUtils.lerp(main.u, z.u, frac);
-        this.burst(su, sz, 0.5, 2, isFrenzy ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : ['#5ef2ff', '#ffffff', '#2f9df6'], 5, 0.16, 0.5);
+        const bx = MathUtils.lerp(eyeX, endX, frac);
+        this.vfx.burst(bx, this.lane.y(sz) + 0.5, sz, 2, isFrenzy ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : ['#5ef2ff', '#ffffff', '#2f9df6'], 5, 0.16, this.lane.y(sz), 0.5);
       }
       this.hud.setEnemyUlt(true, Math.max(0, 1 - p), 'active', isFrenzy ? 'CRIMSON BEAM!' : 'EYE BEAM!');
       if (this.enemyUltTimer <= 0) {
@@ -1486,55 +1498,85 @@ export class Game {
 
   private fireEyeBeam(main: Boss, zone: EnemyUltZone, isFrenzy: boolean) {
     this.enemyUltState = 'beam';
-    this.enemyUltDur = isFrenzy ? 0.38 : 0.48;
+    this.enemyUltDur = isFrenzy ? 0.42 : 0.56;
     this.enemyUltTimer = this.enemyUltDur;
     this.enemyUltCount++;
+    this.lastLeapKills = 0;
     this.leapLandHistory.push({ u: zone.u, z: -18, r: zone.halfW });
     this.audio.eyeBeam(isFrenzy);
-    this.vfx.shake = Math.max(this.vfx.shake, isFrenzy ? 0.42 : 0.34);
+    this.vfx.shake = Math.max(this.vfx.shake, isFrenzy ? 0.44 : 0.36);
 
-    // Narrow thin-line impact along the beam segment from (main.u, main.z) to (zone.u, -2.8).
-    const f = this.units.friends;
     const endZ = -2.8;
-    const spanZ = Math.max(1, endZ - main.z);
-    const MAX_BEAM_KILLS = 10;
-    const hitHalfW = zone.halfW + 0.12;
-    const regulars: { i: number; d: number }[] = [];
-    for (let i = 0; i < f.n; i++) {
-      if (f.hp[i] <= 0 || f.z[i] < main.z || f.z[i] > endZ + 0.5) continue;
-      const frac = MathUtils.clamp((f.z[i] - main.z) / spanZ, 0, 1);
-      const lineU = MathUtils.lerp(main.u, zone.u, frac);
-      const du = Math.abs(f.u[i] - lineU);
-      if (du > hitHalfW) continue;
-      const elite = f.big[i] === 1 || f.troop[i] === 1;
-      if (elite) {
-        if (f.hp[i] > 1) f.hp[i] = Math.max(1, f.hp[i] - 1);
-        f.flash[i] = 1;
-        this.units.knock(f, i, lineU, f.z[i], 8);
-      } else {
-        regulars.push({ i, d: du });
-      }
-    }
-    regulars.sort((a, b) => a.d - b.d);
-    let killed = 0;
-    for (let k = 0; k < regulars.length; k++) {
-      const { i } = regulars[k];
-      if (k < MAX_BEAM_KILLS) {
-        f.hp[i] = 0;
-        killed++;
-      } else {
-        f.flash[i] = 0.85;
-        this.units.knock(f, i, zone.u, f.z[i], 9);
-      }
-    }
-    this.lastLeapKills = killed;
+    const eyeX = this.lane.x(main.u, main.z);
+    const endX = this.lane.x(zone.u, endZ);
+    this.sliceEyeBeam(main, zone, eyeX, endX, endZ, isFrenzy, true);
+
     // Only punish a completely parked AFK player sitting directly in the thin beam line.
-    if (this.idleAimTime >= 4.0 && Math.abs(this.cannonU - zone.u) <= hitHalfW) {
+    if (this.idleAimTime >= 4.0 && Math.abs(this.lane.x(this.cannonU, -2) - endX) <= zone.halfW + 0.2) {
       this.onBreach(zone.u, 1, 'emp');
     }
     const cols = isFrenzy ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : ['#5ef2ff', '#ffffff', '#2f9df6'];
     this.burst(zone.u, -3.2, 0.7, 18, cols, 7, 0.24, 0.7);
     this.ringAt(zone.u, -3.2, 2.2, isFrenzy ? '#ff2a2a' : '#5ef2ff', 0.35);
+  }
+
+  /**
+   * Slices friendly soldiers touching the razor-thin world-space laser line from (eyeX, main.z) to (endX, endZ).
+   * Matches the visual cylinder 100% on curved lanes, vaporizes regulars cleanly inside the thin strip,
+   * and chips/pushes elites sideways without wiping soldiers outside the thin line.
+   */
+  private sliceEyeBeam(main: Boss, zone: EnemyUltZone, eyeX: number, endX: number, endZ: number, isFrenzy: boolean, initialPulse: boolean) {
+    const f = this.units.friends;
+    const spanZ = Math.max(1, endZ - main.z);
+    const hitHalfW = zone.halfW + 0.22;
+    const cols = isFrenzy ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : ['#5ef2ff', '#ffffff', '#2f9df6'];
+    let pops = 0;
+    for (let i = 0; i < f.n; i++) {
+      if (f.hp[i] <= 0 || f.z[i] < main.z || f.z[i] > endZ + 0.5) continue;
+      const frac = MathUtils.clamp((f.z[i] - main.z) / spanZ, 0, 1);
+      const beamX = MathUtils.lerp(eyeX, endX, frac);
+      const sx = this.lane.x(f.u[i], f.z[i]);
+      if (Math.abs(sx - beamX) > hitHalfW) continue;
+      const isShield = f.troop[i] === 1;
+      const isBomber = f.troop[i] === 2;
+      if (isShield) {
+        // Shield bricks can soak a beam hit (never one-shot from full) & get shoved sideways out of the line.
+        if (initialPulse) {
+          if (f.hp[i] > 1) f.hp[i] = Math.max(1, f.hp[i] - 2);
+          f.flash[i] = 1;
+          f.ku[i] += (sx >= beamX ? 1 : -1) * 10;
+        }
+      } else if (f.big[i] === 1 && !isBomber) {
+        // Super Rapid/Spread bricks take heavy chip damage + sideways knockback on initial pulse.
+        if (initialPulse) {
+          if (f.hp[i] > 1) f.hp[i] = Math.max(1, f.hp[i] - 2);
+          f.flash[i] = 1;
+          f.ku[i] += (sx >= beamX ? 1 : -1) * 9;
+        }
+      } else {
+        // Regular soldiers AND all Bombers (including Super Bombers!) inside the thin laser beam are cleanly vaporized!
+        f.hp[i] = 0;
+        this.lastLeapKills++;
+        if (pops < 12) {
+          pops++;
+          const fy = this.lane.y(f.z[i]);
+          const popCols = isBomber ? ['#ff7a14', '#ffcf2e', '#f23a36', ...cols] : cols;
+          this.vfx.burst(sx, fy + 0.5, f.z[i], isBomber ? 5 : 3, popCols, isBomber ? 7.5 : 6, 0.22, fy, 0.7);
+        }
+      }
+    }
+    if (initialPulse) {
+      for (const g of this.giants) {
+        if (g.z < main.z || g.z > endZ + 0.5) continue;
+        const frac = MathUtils.clamp((g.z - main.z) / spanZ, 0, 1);
+        const beamX = MathUtils.lerp(eyeX, endX, frac);
+        const gx = this.lane.x(g.u, g.z);
+        if (Math.abs(gx - beamX) <= hitHalfW + 0.5 && g.hp > 1) {
+          g.hp = Math.max(1, g.hp - 24);
+          this.vfx.burst(gx, this.lane.y(g.z) + 1.2, g.z, 8, cols, 6.5, 0.24, this.lane.y(g.z), 0.8);
+        }
+      }
+    }
   }
 
   private stepUlt(dt: number) {
@@ -2081,6 +2123,16 @@ export class Game {
 
   private hitBoss(b: Boss, damage: number, u: number, z: number, troop = 0) {
     if (b.hp <= 0 || this.state !== 'playing') return;
+    // Level 9 Crimson Frenzy overdrive is completely INVINCIBLE — attacks bounce off until it burns out into Grey Decay!
+    if (b.frenzyState === 'frenzy') {
+      b.hurt = 0.4;
+      this.audio.knock();
+      if (this.spark >= 1) {
+        this.spark -= 1;
+        this.burst(u, z, 1.4, 3, ['#ff1f1f', '#ffcf2e', '#ffffff'], 6, 0.2, 0.7);
+      }
+      return;
+    }
     let dmg = damage;
     if (b.shield > 0) {
       if (b.shieldGrace > 0) {
@@ -2116,11 +2168,6 @@ export class Game {
     }
     if (dmg > 0) {
       b.hp -= dmg;
-      // During Crimson Frenzy, hold a tiny HP floor until Frenzy transitions into Grey Decay so Decay Mode is never skipped.
-      if (b.frenzyState === 'frenzy') {
-        const floorHp = Math.round(b.frenzyMaxHp * 0.2);
-        if (b.hp < floorHp) b.hp = floorHp;
-      }
       b.hurt = 1;
       // Accelerated Enemy ULT charge on L5-L9 when player dumps dense high-rate damage into the main boss.
       if (b.def.main && this.levelIndex >= 4 && this.enemyUltState === 'idle' && b.stagger <= 0 && b.frenzyState !== 'decay') {
@@ -2129,7 +2176,7 @@ export class Game {
       this.audio.bossHit();
       if (this.spark >= 1) {
         this.spark -= 1;
-        const hitCols = b.frenzyState === 'frenzy' ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : b.frenzyState === 'decay' ? ['#8d95a3', '#cfd5de'] : [...b.model.colors, ...SOLDIER_BITS];
+        const hitCols = b.frenzyState === 'decay' ? ['#8d95a3', '#cfd5de'] : [...b.model.colors, ...SOLDIER_BITS];
         this.burst(u, z, 0.8, 2, hitCols, 5, 0.22, 0.8);
       }
       const hpMax = b.frenzyState === 'none' ? b.def.hp : b.frenzyMaxHp;
@@ -2176,11 +2223,11 @@ export class Game {
     }
   }
 
-  /** Level 9 Diamond Cyclops self-revives on first depletion into a brief, high-burn Crimson Frenzy overdrive. */
+  /** Level 9 Diamond Cyclops self-revives on first depletion into a brief, INVINCIBLE high-burn Crimson Frenzy overdrive. */
   private enterCrimsonFrenzy(b: Boss) {
     b.frenzyState = 'frenzy';
-    b.frenzyTime = 5.5;
-    b.frenzyMaxHp = Math.round(b.def.hp * 0.25);
+    b.frenzyTime = 5.0;
+    b.frenzyMaxHp = Math.round(b.def.hp * 0.24);
     b.hp = b.frenzyMaxHp;
     b.phase = 2;
     b.shield = 0;
@@ -2207,7 +2254,7 @@ export class Game {
     this.hud.setBoss(b.hp, b.frenzyMaxHp);
     this.hud.setPhase(3, false, 0, 'frenzy');
     this.hud.setEnemyUlt(true, 0.85, 'warning', 'FRENZY BEAM!');
-    this.hud.showToast('CRIMSON FRENZY!', 'Boss revived in red overdrive — rapid eye beams!', 2.2);
+    this.hud.showToast('CRIMSON FRENZY! (INVINCIBLE)', 'Invincible red overdrive — dodge rapid eye beams!', 2.2);
   }
 
   /** After burning out its short Crimson Frenzy, Diamond Cyclops turns ash-grey and crumbles rapidly in Decay Mode. */
@@ -2372,20 +2419,19 @@ export class Game {
       return;
     }
     if (b.hp <= 0) return;
-    // Level 9 Diamond Cyclops Crimson Frenzy self-burn -> Grey Decay burnout lifecycle.
+    // Level 9 Diamond Cyclops INVINCIBLE Crimson Frenzy self-burn -> Grey Decay burnout lifecycle.
     if (this.state === 'playing' && b.frenzyState === 'frenzy') {
       b.frenzyTime -= dt;
-      // Intense overdrive burns its own energy rapidly (~8.5% frenzy bar / sec) with crimson sparks.
-      const floorHp = Math.round(b.frenzyMaxHp * 0.2);
-      b.hp = Math.max(floorHp, b.hp - b.frenzyMaxHp * 0.085 * dt);
+      // Invincible overdrive burns its own energy rapidly (~11% bar/sec) with crimson sparks until it burns out.
+      const floorHp = Math.round(b.frenzyMaxHp * 0.42);
+      b.hp = Math.max(floorHp, b.hp - b.frenzyMaxHp * 0.115 * dt);
       b.bar.set(b.hp);
       if (b.def.main) this.hud.setBoss(b.hp, b.frenzyMaxHp);
       if (this.spark >= 2) {
         this.spark -= 2;
         this.burst(b.u + (Math.random() - 0.5) * 3, b.z, 2.2, 2, ['#ff2222', '#ffcf2e'], 5, 0.2, 0.7);
       }
-      // After 5.5s (or once player pushes HP to the floor after at least 3s of Frenzy), enter Grey Decay!
-      if (b.frenzyTime <= 0 || (b.frenzyTime <= 2.5 && b.hp <= floorHp + 2)) {
+      if (b.frenzyTime <= 0) {
         this.enterDecayMode(b);
       }
     } else if (this.state === 'playing' && b.frenzyState === 'decay') {
