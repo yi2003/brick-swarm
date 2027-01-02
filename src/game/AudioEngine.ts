@@ -237,13 +237,31 @@ export class AudioEngine {
     this.woodThud(120, 58, 0.28, 0.34, 0, true);
   }
 
-  /** Deep-sea / EMP / artillery Enemy ULT trigger punch. */
+  /** Deep-sea / EMP / artillery / Leap Slam Enemy ULT trigger punch. */
   enemyUlt() {
     if (!this.ready('enemyUlt', 0.25)) return;
     this.duck(0.22, 0.38);
     this.woodThud(130, 34, 0.42, 0.62, 0, true);
     this.hiss('bandpass', 1400, 260, 1.8, 0.38, 0.42, 0, true);
     this.tone('triangle', 260, 78, 0.36, 0.24, 0.02, 0.01, true, 900);
+  }
+
+  /** Focused thin crystalline eye laser beam zap (L9 Diamond Cyclops). */
+  eyeBeam(frenzy = false) {
+    if (!this.ready('eyeBeam', 0.16)) return;
+    this.duck(0.28, 0.32);
+    this.woodThud(frenzy ? 165 : 138, 46, 0.26, 0.48, 0, true);
+    this.tone('triangle', frenzy ? 980 : 780, frenzy ? 420 : 320, 0.36, 0.22, 0, 0.008, true, 2200);
+    this.hiss('bandpass', frenzy ? 2800 : 2100, 900, 4.2, 0.34, 0.26, 0.01, true);
+  }
+
+  /** Dramatic crimson overdrive revival surge (L9 Diamond Cyclops Frenzy). */
+  frenzyRevive() {
+    if (!this.ready('frenzyRevive', 0.4)) return;
+    this.duck(0.18, 0.5);
+    this.woodThud(110, 36, 0.45, 0.66, 0, true);
+    this.tone('triangle', 220, 620, 0.48, 0.26, 0.02, 0.02, true, 1600);
+    this.hiss('bandpass', 800, 2400, 2.2, 0.45, 0.34, 0.04, true);
   }
 
   /** Three distinct boss attack telegraph cues (slam / boulder / shockwave). */

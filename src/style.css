@@ -36,6 +36,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c98a4b; fon
 .boss-fill.phase2 { background: linear-gradient(#ff9a3c, #e8453c 50%, #8a1020); }
 .boss-fill.shielded { background: linear-gradient(#9be7ff, #54cdfa 45%, #2f7df6); }
 .boss-fill.staggered { background: linear-gradient(#fff28a, #ffc91f 50%, #e07a00); }
+.boss-fill.frenzy { background: linear-gradient(#ff6464, #ff1212 50%, #8b0000); animation: eult-flash .28s ease-in-out infinite alternate; }
+.boss-fill.decay { background: linear-gradient(#b4bac4, #7e8591 55%, #555b66); }
 .boss-hp { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px #4b1d23; font-variant-numeric: tabular-nums; }
 
 /* Compact L5-L8 Enemy ULT meter directly under Boss HP bar */

@@ -87,10 +87,10 @@ interface FallingPart {
   delay: number;
 }
 
-export type EnemyUltKind = 'leapSlam';
+export type EnemyUltKind = 'leapSlam' | 'eyeBeam';
 
 export interface EnemyUltZone {
-  shape: 'circle';
+  shape: 'circle' | 'line';
   u: number;
   z: number;
   halfW: number;
@@ -155,8 +155,12 @@ interface Boss {
   /** Stagger window (seconds): pauses attacks and temporarily lifts the melt damage cap. */
   stagger: number;
   staggerCool: number;
-  /** Damage taken during the current stagger (capped at 14% max HP on Captain Squid). */
+  /** Damage taken during the current stagger (capped at 14% max HP on Captain Squid & Diamond Cyclops). */
   staggerDmgTaken: number;
+  /** Level 9 Diamond Cyclops lifecycle: normal -> self-revived crimson frenzy -> burned-out grey decay. */
+  frenzyState: 'none' | 'frenzy' | 'decay';
+  frenzyTime: number;
+  frenzyMaxHp: number;
   /** Brief death crack & top-to-bottom collapse before model cleanup. */
   dying: boolean;
   collapseAt: number;
@@ -232,17 +236,17 @@ export class Game {
   ultMeter = 0;
   /** Seconds remaining on the active ultimate effect. */
   ultTime = 0;
-  /** L5-L8 Enemy ULT meter (0..1), state, active kind, warning zone, and total slam impacts. */
+  /** L5-L9 Enemy ULT meter (0..1), state, active kind, warning zone, and total impacts. */
   enemyUltMeter = 0;
-  enemyUltState: 'idle' | 'warning' | 'recovering' | 'returning' = 'idle';
+  enemyUltState: 'idle' | 'warning' | 'recovering' | 'returning' | 'beam' = 'idle';
   enemyUltKind: EnemyUltKind | null = null;
   enemyUltZone: EnemyUltZone | null = null;
   enemyUltCount = 0;
   /** Current altitude of the leaping Boss above the lane floor during Boss Leap Slam. */
   leapHeight = 0;
-  /** Regular soldiers killed in the most recent Leap Slam (capped to prevent lane wipes). */
+  /** Regular soldiers killed in the most recent Leap Slam / Eye Beam (capped to prevent lane wipes). */
   lastLeapKills = 0;
-  /** History of Leap Slam landing coordinates in this run. */
+  /** History of Leap Slam / Eye Beam target coordinates in this run. */
   leapLandHistory: { u: number; z: number; r: number }[] = [];
   towers: OutpostTower[] = [];
   /** How far the captured frontline has pushed (lane z). Lower = further toward boss. */
@@ -513,6 +517,9 @@ export class Game {
         stagger: 0,
         staggerCool: 0,
         staggerDmgTaken: 0,
+        frenzyState: 'none' as const,
+        frenzyTime: 0,
+        frenzyMaxHp: 0,
         dying: false,
         collapseAt: 0,
         collapsed: false,
@@ -1115,7 +1122,7 @@ export class Game {
     }
   }
 
-  /** L5-L8 Boss Leap Slam state machine: charges over time + boss damage, parabolic leap to random mid-lane spot, localized clear, grounded counterattack window, return leap. */
+  /** L5-L8 Boss Leap Slam & L9 Diamond Cyclops thin Eye Beam ULT state machine. */
   private stepEnemyUlt(dt: number) {
     if (this.levelIndex < 4) {
       this.enemyUltVisual?.hide();
@@ -1125,6 +1132,12 @@ export class Game {
     if (!main || this.state !== 'playing') {
       this.enemyUltVisual?.hide();
       this.hud.setEnemyUlt(this.levelIndex >= 4 && !!main, this.enemyUltMeter, 'charging', 'ENEMY ULT');
+      return;
+    }
+
+    // Level 9 Diamond Cyclops uses a focused thin Eye Laser Beam (normal + rapid Crimson Frenzy, disabled in Grey Decay).
+    if (main.def.kind === 'cyclops') {
+      this.stepEyeBeamUlt(main, dt);
       return;
     }
 
@@ -1388,6 +1401,140 @@ export class Game {
     main.target.z = main.z;
     this.hud.setEnemyUlt(true, 1, 'active', 'COUNTERATTACK! (1.3s)');
     this.hud.showToast('BOSS LANDED!', 'Strike back while it recovers!', 1.3);
+  }
+
+  /** Level 9 Diamond Cyclops focused thin Eye Beam ULT: sleek narrow laser line, faster cadence in Crimson Frenzy, disabled in Grey Decay. */
+  private stepEyeBeamUlt(main: Boss, dt: number) {
+    if (main.frenzyState === 'decay') {
+      this.enemyUltState = 'idle';
+      this.enemyUltKind = null;
+      this.enemyUltZone = null;
+      this.enemyUltMeter = 0;
+      this.enemyUltVisual?.hide();
+      this.hud.setEnemyUlt(true, 0, 'charging', 'POWER DEPLETED');
+      return;
+    }
+    const isFrenzy = main.frenzyState === 'frenzy';
+    const eyeX = this.lane.x(main.u, main.z);
+    const eyeY = this.lane.y(main.z) + 2.75 * main.def.scale;
+    const eyeZ = main.z + 1.5 * main.def.scale;
+    const endZ = -2.8;
+
+    if (this.enemyUltState === 'idle') {
+      this.enemyUltVisual?.hide();
+      if (main.stagger <= 0) {
+        // Rapid charge during short Crimson Frenzy (~0.95s) vs steady cadence (~15s) normally.
+        const chargeTime = isFrenzy ? 0.95 : 15.0;
+        this.enemyUltMeter = Math.min(1, this.enemyUltMeter + dt / chargeTime);
+      }
+      this.hud.setEnemyUlt(true, this.enemyUltMeter, isFrenzy ? 'warning' : 'charging', isFrenzy ? 'FRENZY BEAM!' : 'EYE BEAM');
+      if (this.enemyUltMeter >= 1 && main.stagger <= 0) {
+        const half = this.lane.halfAt(-14) - 1.1;
+        // Aim narrow thin line near player/swarm with subtle spread so frenzy beams slice distinct narrow lanes.
+        const spread = (Math.random() - 0.5) * (isFrenzy ? 3.8 : 2.2);
+        const beamU = MathUtils.clamp(this.cannonU * 0.7 + spread, -half, half);
+        const halfW = 0.85; // Strictly narrow thin laser line!
+        this.enemyUltState = 'warning';
+        this.enemyUltKind = 'eyeBeam';
+        this.enemyUltDur = isFrenzy ? 0.55 : 1.2;
+        this.enemyUltTimer = this.enemyUltDur;
+        this.enemyUltZone = { shape: 'line', u: beamU, z: -20, halfW, halfD: 18, r: halfW, side: beamU < 0 ? -1 : 1 };
+        this.audio.ultAlarm();
+        if (!isFrenzy) this.hud.showToast('EYE BEAM!', 'Dodge the thin red laser line!', 1.3);
+      }
+      return;
+    }
+
+    const z = this.enemyUltZone;
+    if (!z) {
+      this.enemyUltState = 'idle';
+      return;
+    }
+    const endX = this.lane.x(z.u, endZ);
+    const floorY = this.lane.y(-18);
+
+    if (this.enemyUltState === 'warning') {
+      this.enemyUltTimer -= dt;
+      const p = MathUtils.clamp(1 - this.enemyUltTimer / Math.max(0.1, this.enemyUltDur), 0, 1);
+      this.enemyUltVisual?.showEyeBeam(eyeX, eyeY, eyeZ, endX, floorY, endZ, z.halfW, false, p, time.value, isFrenzy);
+      this.hud.setEnemyUlt(true, 1, 'warning', isFrenzy ? 'FRENZY BEAM!' : 'INCOMING: EYE BEAM!');
+      if (this.enemyUltTimer <= 0) this.fireEyeBeam(main, z, isFrenzy);
+      return;
+    }
+
+    if (this.enemyUltState === 'beam') {
+      this.enemyUltTimer -= dt;
+      const p = MathUtils.clamp(1 - this.enemyUltTimer / Math.max(0.1, this.enemyUltDur), 0, 1);
+      this.enemyUltVisual?.showEyeBeam(eyeX, eyeY, eyeZ, endX, floorY, endZ, z.halfW, true, p, time.value, isFrenzy);
+      if (this.spark >= 2) {
+        this.spark -= 2;
+        const sz = -4 - Math.random() * 28;
+        const frac = MathUtils.clamp((sz - main.z) / (endZ - main.z), 0, 1);
+        const su = MathUtils.lerp(main.u, z.u, frac);
+        this.burst(su, sz, 0.5, 2, isFrenzy ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : ['#5ef2ff', '#ffffff', '#2f9df6'], 5, 0.16, 0.5);
+      }
+      this.hud.setEnemyUlt(true, Math.max(0, 1 - p), 'active', isFrenzy ? 'CRIMSON BEAM!' : 'EYE BEAM!');
+      if (this.enemyUltTimer <= 0) {
+        this.enemyUltState = 'idle';
+        this.enemyUltKind = null;
+        this.enemyUltZone = null;
+        this.enemyUltMeter = 0;
+        this.enemyUltVisual?.hide();
+      }
+    }
+  }
+
+  private fireEyeBeam(main: Boss, zone: EnemyUltZone, isFrenzy: boolean) {
+    this.enemyUltState = 'beam';
+    this.enemyUltDur = isFrenzy ? 0.38 : 0.48;
+    this.enemyUltTimer = this.enemyUltDur;
+    this.enemyUltCount++;
+    this.leapLandHistory.push({ u: zone.u, z: -18, r: zone.halfW });
+    this.audio.eyeBeam(isFrenzy);
+    this.vfx.shake = Math.max(this.vfx.shake, isFrenzy ? 0.42 : 0.34);
+
+    // Narrow thin-line impact along the beam segment from (main.u, main.z) to (zone.u, -2.8).
+    const f = this.units.friends;
+    const endZ = -2.8;
+    const spanZ = Math.max(1, endZ - main.z);
+    const MAX_BEAM_KILLS = 10;
+    const hitHalfW = zone.halfW + 0.12;
+    const regulars: { i: number; d: number }[] = [];
+    for (let i = 0; i < f.n; i++) {
+      if (f.hp[i] <= 0 || f.z[i] < main.z || f.z[i] > endZ + 0.5) continue;
+      const frac = MathUtils.clamp((f.z[i] - main.z) / spanZ, 0, 1);
+      const lineU = MathUtils.lerp(main.u, zone.u, frac);
+      const du = Math.abs(f.u[i] - lineU);
+      if (du > hitHalfW) continue;
+      const elite = f.big[i] === 1 || f.troop[i] === 1;
+      if (elite) {
+        if (f.hp[i] > 1) f.hp[i] = Math.max(1, f.hp[i] - 1);
+        f.flash[i] = 1;
+        this.units.knock(f, i, lineU, f.z[i], 8);
+      } else {
+        regulars.push({ i, d: du });
+      }
+    }
+    regulars.sort((a, b) => a.d - b.d);
+    let killed = 0;
+    for (let k = 0; k < regulars.length; k++) {
+      const { i } = regulars[k];
+      if (k < MAX_BEAM_KILLS) {
+        f.hp[i] = 0;
+        killed++;
+      } else {
+        f.flash[i] = 0.85;
+        this.units.knock(f, i, zone.u, f.z[i], 9);
+      }
+    }
+    this.lastLeapKills = killed;
+    // Only punish a completely parked AFK player sitting directly in the thin beam line.
+    if (this.idleAimTime >= 4.0 && Math.abs(this.cannonU - zone.u) <= hitHalfW) {
+      this.onBreach(zone.u, 1, 'emp');
+    }
+    const cols = isFrenzy ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : ['#5ef2ff', '#ffffff', '#2f9df6'];
+    this.burst(zone.u, -3.2, 0.7, 18, cols, 7, 0.24, 0.7);
+    this.ringAt(zone.u, -3.2, 2.2, isFrenzy ? '#ff2a2a' : '#5ef2ff', 0.35);
   }
 
   private stepUlt(dt: number) {
@@ -1800,6 +1947,7 @@ export class Game {
       this.ringAt(this.cannonU, 0, 3, '#ffd968');
       this.hud.showToast(reward === 'twin' ? 'Twin Barrels!' : 'Triple Barrels!', 'Cannon fires extra lanes');
     } else if (reward === 'jet') {
+      if (this.level.objective.id === 'jet') this.objectiveDone = true;
       if (this.jet) this.drop(this.jet.model);
       const model = buildJet();
       model.scale.setScalar(1.35);
@@ -1957,9 +2105,9 @@ export class Game {
         if (b.shield <= 0) this.onShieldBroken(b);
       }
     }
-    // L8 Captain Squid stagger damage cap: at most 14% max HP per tentacle-break stagger, then repelling counterattack!
+    // L8 Captain Squid & L9 Diamond Cyclops stagger damage cap: at most 14% max HP per part-break stagger.
     let staggerCapped = false;
-    if (b.def.kind === 'squid' && b.stagger > 0) {
+    if ((b.def.kind === 'squid' || b.def.kind === 'cyclops') && b.stagger > 0 && b.frenzyState === 'none') {
       const cap = Math.round(b.def.hp * 0.14);
       const room = Math.max(0, cap - b.staggerDmgTaken);
       dmg = Math.min(dmg, room);
@@ -1968,20 +2116,27 @@ export class Game {
     }
     if (dmg > 0) {
       b.hp -= dmg;
+      // During Crimson Frenzy, hold a tiny HP floor until Frenzy transitions into Grey Decay so Decay Mode is never skipped.
+      if (b.frenzyState === 'frenzy') {
+        const floorHp = Math.round(b.frenzyMaxHp * 0.2);
+        if (b.hp < floorHp) b.hp = floorHp;
+      }
       b.hurt = 1;
-      // Accelerated Enemy ULT charge on L5-L8 when player dumps dense high-rate damage into the main boss.
-      if (b.def.main && this.levelIndex >= 4 && this.enemyUltState === 'idle' && b.stagger <= 0) {
+      // Accelerated Enemy ULT charge on L5-L9 when player dumps dense high-rate damage into the main boss.
+      if (b.def.main && this.levelIndex >= 4 && this.enemyUltState === 'idle' && b.stagger <= 0 && b.frenzyState !== 'decay') {
         this.enemyUltMeter = Math.min(1, this.enemyUltMeter + dmg / (b.def.hp * 2.2));
       }
       this.audio.bossHit();
       if (this.spark >= 1) {
         this.spark -= 1;
-        this.burst(u, z, 0.8, 2, [...b.model.colors, ...SOLDIER_BITS], 5, 0.22, 0.8);
+        const hitCols = b.frenzyState === 'frenzy' ? ['#ff2a2a', '#ffcf2e', '#ffffff'] : b.frenzyState === 'decay' ? ['#8d95a3', '#cfd5de'] : [...b.model.colors, ...SOLDIER_BITS];
+        this.burst(u, z, 0.8, 2, hitCols, 5, 0.22, 0.8);
       }
+      const hpMax = b.frenzyState === 'none' ? b.def.hp : b.frenzyMaxHp;
       b.bar.set(Math.max(0, b.hp));
       if (b.def.main) {
-        this.hud.setBoss(b.hp, b.def.hp);
-        this.hud.setPhase(b.phase, b.shield > 0, b.stagger);
+        this.hud.setBoss(b.hp, hpMax);
+        this.hud.setPhase(b.phase, b.shield > 0, b.stagger, b.frenzyState === 'none' ? 'normal' : b.frenzyState);
       }
     }
     if (staggerCapped && b.hp > 0) {
@@ -2001,17 +2156,79 @@ export class Game {
         this.hud.showToast('SQUID RECOVERS!', 'Stagger cap hit — repelling shockwave!', 1.8);
       }
     }
-    if (b.def.main && b.phase === 1 && b.hp > 0 && b.hp <= b.def.hp * 0.5) this.enterPhase2(b);
-    // Detach recognizable brick parts at 2/3 HP and 1/3 HP.
+    if (b.def.main && b.phase === 1 && b.hp > 0 && b.frenzyState === 'none' && b.hp <= b.def.hp * 0.5) this.enterPhase2(b);
+    // Detach recognizable brick parts at 2/3 HP and 1/3 HP (during base HP phase).
     const ratio = b.hp / b.def.hp;
-    if (b.hp > 0 && b.detached === 0 && ratio <= 2 / 3) this.detachBossPart(b, 0);
-    if (b.hp > 0 && b.detached === 1 && ratio <= 1 / 3) this.detachBossPart(b, 1);
+    if (b.hp > 0 && b.frenzyState === 'none' && b.detached === 0 && ratio <= 2 / 3) this.detachBossPart(b, 0);
+    if (b.hp > 0 && b.frenzyState === 'none' && b.detached === 1 && ratio <= 1 / 3) this.detachBossPart(b, 1);
     const stage = Math.floor((1 - ratio) * 3);
-    if (stage > b.stage && b.hp > 0) {
+    if (stage > b.stage && b.hp > 0 && b.frenzyState === 'none') {
       b.stage = stage;
       if (b.roar < 0 && b.stagger <= 0) b.roarIn = 0;
     }
-    if (b.hp <= 0) this.killBoss(b);
+    if (b.hp <= 0) {
+      // Level 9 Diamond Cyclops self-revives once into blazing Crimson Frenzy before burning out into Grey Decay!
+      if (b.def.main && b.def.kind === 'cyclops' && b.frenzyState === 'none') {
+        this.enterCrimsonFrenzy(b);
+      } else {
+        this.killBoss(b);
+      }
+    }
+  }
+
+  /** Level 9 Diamond Cyclops self-revives on first depletion into a brief, high-burn Crimson Frenzy overdrive. */
+  private enterCrimsonFrenzy(b: Boss) {
+    b.frenzyState = 'frenzy';
+    b.frenzyTime = 5.5;
+    b.frenzyMaxHp = Math.round(b.def.hp * 0.25);
+    b.hp = b.frenzyMaxHp;
+    b.phase = 2;
+    b.shield = 0;
+    b.stagger = 0;
+    b.roar = -1;
+    b.attack = null;
+    b.attackZone = null;
+    b.telegraph.hide();
+    // Kick off rapid crimson Eye Beams right away!
+    this.enemyUltState = 'idle';
+    this.enemyUltKind = null;
+    this.enemyUltZone = null;
+    this.enemyUltVisual?.hide();
+    this.enemyUltMeter = 0.85;
+    this.hitstop(65, 0.72);
+    this.audio.frenzyRevive();
+    this.ringAt(b.u, b.z, 9.5 * b.def.scale, '#ff1f1f', 0.85);
+    this.burst(b.u, b.z, 2.4, 42, ['#ff1f1f', '#ff6a3c', '#ffcf2e', '#ffffff'], 10.5, 0.42, 1.3);
+    this.vfx.flash(this.lane.x(b.u, b.z), this.lane.y(b.z) + 3.2, b.z, 6.5, '#ff4d4d');
+    this.units.each(this.units.friends, b.u, b.z, 7.5, (k, d) => {
+      this.units.knock(this.units.friends, k, b.u, b.z, 14 * (1 - d / 7.5) + 4);
+    });
+    b.bar.set(b.hp);
+    this.hud.setBoss(b.hp, b.frenzyMaxHp);
+    this.hud.setPhase(3, false, 0, 'frenzy');
+    this.hud.setEnemyUlt(true, 0.85, 'warning', 'FRENZY BEAM!');
+    this.hud.showToast('CRIMSON FRENZY!', 'Boss revived in red overdrive — rapid eye beams!', 2.2);
+  }
+
+  /** After burning out its short Crimson Frenzy, Diamond Cyclops turns ash-grey and crumbles rapidly in Decay Mode. */
+  private enterDecayMode(b: Boss) {
+    b.frenzyState = 'decay';
+    b.frenzyTime = 0;
+    b.roar = -1;
+    b.attack = null;
+    b.attackZone = null;
+    b.telegraph.hide();
+    this.enemyUltState = 'idle';
+    this.enemyUltKind = null;
+    this.enemyUltZone = null;
+    this.enemyUltMeter = 0;
+    this.enemyUltVisual?.hide();
+    this.audio.partBreak();
+    this.ringAt(b.u, b.z, 7.0 * b.def.scale, '#9aa3b2', 0.7);
+    this.burst(b.u, b.z, 2.2, 34, ['#7e8694', '#a8b0bd', '#555c68'], 8, 0.36, 1.2);
+    this.hud.setPhase(3, false, 0, 'decay');
+    this.hud.setEnemyUlt(true, 0, 'charging', 'POWER DEPLETED');
+    this.hud.showToast('DECAY MODE!', 'Overdrive burned out — Boss turns grey & crumbles!', 2.2);
   }
 
   private onShieldBroken(b: Boss) {
@@ -2059,8 +2276,8 @@ export class Game {
     if (b.def.main) {
       this.hitstop(65, 0.65);
       this.audio.partBreak();
-      // Skillet Crab (L6) and Captain Squid (L8) stagger for 3s when parts snap off; all main bosses also stagger on Shield-blocked Slams.
-      if (b.def.kind === 'crab' || b.def.kind === 'squid') this.staggerBoss(b, `${item?.name ?? 'Part'} snapped off!`);
+      // Skillet Crab (L6), Captain Squid (L8), and Diamond Cyclops (L9) stagger for 3s when parts snap off.
+      if (b.def.kind === 'crab' || b.def.kind === 'squid' || b.def.kind === 'cyclops') this.staggerBoss(b, `${item?.name ?? 'Part'} snapped off!`);
       else this.hud.showToast(`${item?.name ?? 'Part'} Broken!`, 'Boss armor shattered', 1.7);
     } else {
       this.audio.partBreak();
@@ -2147,7 +2364,7 @@ export class Game {
     b.hurt *= Math.exp(-dt * 12);
     if (b.shieldGrace > 0) b.shieldGrace = Math.max(0, b.shieldGrace - dt);
     if (b.staggerCool > 0) b.staggerCool = Math.max(0, b.staggerCool - dt);
-    const recoveringBoost = b === this.leapBoss && this.enemyUltState === 'recovering' ? 1.8 : 1;
+    const recoveringBoost = b === this.leapBoss && this.enemyUltState === 'recovering' ? 1.8 : b.frenzyState === 'decay' ? 2.6 : 1;
     const melt = b.def.melt * (b.phase === 2 ? 1.08 : 1) * recoveringBoost;
     b.open = Math.min(Math.max(3, melt * 0.35), b.open + melt * dt);
     if (b.dying) {
@@ -2155,6 +2372,37 @@ export class Game {
       return;
     }
     if (b.hp <= 0) return;
+    // Level 9 Diamond Cyclops Crimson Frenzy self-burn -> Grey Decay burnout lifecycle.
+    if (this.state === 'playing' && b.frenzyState === 'frenzy') {
+      b.frenzyTime -= dt;
+      // Intense overdrive burns its own energy rapidly (~8.5% frenzy bar / sec) with crimson sparks.
+      const floorHp = Math.round(b.frenzyMaxHp * 0.2);
+      b.hp = Math.max(floorHp, b.hp - b.frenzyMaxHp * 0.085 * dt);
+      b.bar.set(b.hp);
+      if (b.def.main) this.hud.setBoss(b.hp, b.frenzyMaxHp);
+      if (this.spark >= 2) {
+        this.spark -= 2;
+        this.burst(b.u + (Math.random() - 0.5) * 3, b.z, 2.2, 2, ['#ff2222', '#ffcf2e'], 5, 0.2, 0.7);
+      }
+      // After 5.5s (or once player pushes HP to the floor after at least 3s of Frenzy), enter Grey Decay!
+      if (b.frenzyTime <= 0 || (b.frenzyTime <= 2.5 && b.hp <= floorHp + 2)) {
+        this.enterDecayMode(b);
+      }
+    } else if (this.state === 'playing' && b.frenzyState === 'decay') {
+      // Exhausted ash-grey Boss stops attacking and steadily crumbles down while taking boosted counterattack damage.
+      b.hp = Math.max(0, b.hp - b.frenzyMaxHp * 0.11 * dt);
+      b.bar.set(b.hp);
+      if (b.def.main) this.hud.setBoss(b.hp, b.frenzyMaxHp);
+      if (this.spark >= 2) {
+        this.spark -= 2;
+        this.burst(b.u + (Math.random() - 0.5) * 2.6, b.z, 1.8, 2, ['#808894', '#b4bac4', '#555c68'], 4, 0.22, 0.7);
+      }
+      b.telegraph.hide();
+      b.target.z = b.z;
+      b.target.u = b.u;
+      if (b.hp <= 0) this.killBoss(b);
+      return;
+    }
     if (b === this.leapBoss && this.enemyUltState !== 'idle') {
       if (b.stagger > 0) {
         b.stagger = Math.max(0, b.stagger - dt);
@@ -2184,6 +2432,12 @@ export class Game {
       const { sway } = b.def;
       // Steps start from the middle, so the boss is where the camera first shows it.
       if (sway) b.u = b.def.u + Math.sin((this.clock / sway.period) * Math.PI * 2) * sway.amp;
+      if (b.frenzyState === 'frenzy') {
+        b.telegraph.hide();
+        b.target.z = b.z;
+        b.target.u = b.u;
+        return;
+      }
       b.roarIn -= dt;
       if (b.roarIn <= 0) {
         b.roarIn = b.def.roarEvery * (b.phase === 2 ? 0.72 : 1);
@@ -2298,7 +2552,7 @@ export class Game {
     b.collapsed = false;
     b.telegraph.hide();
     b.shell.set(false, 0);
-    if (b === this.leapBoss) {
+    if (b === this.leapBoss || b.def.main) {
       this.leapBoss = null;
       this.leapHeight = 0;
       this.enemyUltState = 'idle';
@@ -2739,10 +2993,15 @@ export class Game {
         b.model.group.rotation.x = 0;
       }
       const roar = b.roar < 0 ? 0 : Math.sin(Math.min(1, b.roar / 1.3) * Math.PI);
+      const beamGlow = b.def.main && this.enemyUltKind === 'eyeBeam'
+        ? (this.enemyUltState === 'beam' ? 1 : this.enemyUltState === 'warning' ? MathUtils.clamp(1 - this.enemyUltTimer / Math.max(0.1, this.enemyUltDur), 0, 1) * 0.8 : 0)
+        : 0;
       b.model.update(t + b.def.u, {
         roar: Math.max(roar, b.phase === 2 ? 0.15 : 0),
         hurt: Math.max(b.hurt, b.phase === 2 ? 0.25 : 0),
         stagger: b.stagger > 0 || (isLeaping && this.enemyUltState === 'recovering') ? 1 : 0,
+        mode: b.frenzyState === 'none' ? 'normal' : b.frenzyState,
+        beam: beamGlow,
       });
       b.bar.sprite.position.set(x, y + b.model.height * anger + 0.6, b.z);
       b.shell.group.position.set(x, y, b.z);

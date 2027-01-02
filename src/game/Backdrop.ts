@@ -56,6 +56,7 @@ export const LOOKS: Record<Biome, Look> = {
   // A dim games room, with the table itself kept bright so dark monsters still stand out.
   arcade: { sun: '#ffe6f2', sunPower: 2.5, sky: '#d9ccff', ground: '#6a4a8a', fill: 0.6, desk: ['#5b4690', '#2b1d52'], fence: ['#ff4fa0', '#ffffff', '#ffcf2e', '#ffffff'], wall: '#ffcf2e' },
   moon: { sun: '#fff4e0', sunPower: 2.45, sky: '#c8d6ff', ground: '#5a6090', fill: 0.62, desk: ['#3f4a80', '#1e2450'], fence: ['#54cdfa', '#ffffff', '#9b5cff', '#ffffff'], wall: '#ff9d14' },
+  sky: { sun: '#fff9eb', sunPower: 2.6, sky: '#9ad8ff', ground: '#bce6ff', fill: 0.72, desk: ['#68bef8', '#3c98e4'], fence: ['#2fa8f6', '#ffffff', '#ffd02e', '#ffffff'], wall: '#ffd02e' },
 };
 
 export const SUN_OFFSET = [-13, 27, 11] as const;
@@ -316,6 +317,40 @@ Object.assign(props, {
       k.cylinder(1, 1.6, 0.8, '#aeb9c9', { y: 0.4 }, 24);
     });
   },
+  cloud(seed: number) {
+    const w = 1 + (seed % 3) * 0.16;
+    return solid((k) => {
+      k.brick(5.2 * w, 1.3, 3.2, '#ffffff', 0, 2.2, 0, { pitch: 0.55 });
+      k.brick(3.4 * w, 1.4, 2.5, '#f4fbff', -1.2, 3.4, 0.15, { pitch: 0.55 });
+      k.brick(2.8 * w, 1.2, 2.3, '#ffffff', 1.5, 3.1, -0.2, { pitch: 0.55 });
+      k.brick(2.1 * w, 0.9, 1.9, '#e7f5ff', 0.1, 4.4, 0, { pitch: 0.55 });
+    });
+  },
+  balloon(seed: number) {
+    const cols = ['#ff5f7e', '#ffcf2e', '#3cb962', '#54cdfa'];
+    const c1 = cols[seed % 4];
+    const c2 = cols[(seed + 1) % 4];
+    return solid((k) => {
+      k.brick(1.4, 1.2, 1.4, '#c78c4e', 0, 3.6, 0, { pitch: 0.45 });
+      k.cylinder(2.5, 1.5, 2.8, c1, { y: 7.4 }, 18);
+      k.add(new SphereGeometry(2.55, 22, 16), c2, { y: 8.6 });
+      k.add(new TorusGeometry(2.5, 0.24, 8, 30), '#ffffff', { y: 8.3, rx: Math.PI / 2 });
+    });
+  },
+  rainbow() {
+    const bands = ['#f23a36', '#ff9d14', '#ffcf2e', '#3cb962', '#2f9df6'];
+    return solid((k) => {
+      bands.forEach((col, i) => {
+        const r = 4.6 - i * 0.5;
+        for (let a = 0; a <= 10; a++) {
+          const ang = (a / 10) * Math.PI;
+          k.brick(0.75, 0.65, 0.9, col, Math.cos(ang) * r, 2.5 + Math.sin(ang) * r, 0, { pitch: 0, rz: ang - Math.PI / 2 });
+        }
+      });
+      k.brick(3.1, 1.2, 2.1, '#ffffff', -4.2, 2.0, 0, { pitch: 0.5 });
+      k.brick(3.1, 1.2, 2.1, '#ffffff', 4.2, 2.0, 0, { pitch: 0.5 });
+    });
+  },
 } satisfies Record<string, Prop>);
 
 /** [prop, x, z, turn, scale] */
@@ -354,6 +389,11 @@ const LAYOUTS: Record<Biome, Placement[]> = {
   moon: [
     ['planet', -18.5, -9, 0, 0.9], ['rocket', 18, -33, 0, 1], ['planet', 19, -6, 0.6, 0.8], ['rocket', -18.5, -36, 0.4, 1.05], ['blocks', 30, -18, 0.3, 1.2], ['planet', -33, -22, 0.2, 1.5],
     ['rocket', 38, -46, 0, 1.4], ['bricks', -28, -2, 0, 1.2], ['planet', 42, -4, 1, 1.3], ['planet', -10, -61, 0, 1.2], ['rocket', 13, -61, 0, 1.1],
+  ],
+  sky: [
+    ['cloud', -18, -8, 0.1, 1.25], ['cloud', 18.5, -14, -0.15, 1.2], ['rainbow', -20, -25, 0.22, 1.05], ['balloon', 21, -30, 0.2, 0.9],
+    ['cloud', -19.5, -39, 0, 1.35], ['balloon', -28, -16, -0.2, 0.85], ['cloud', 31, -20, 0.1, 1.55], ['cloud', -32, -32, -0.1, 1.6],
+    ['balloon', 34, -42, 0.3, 1.1], ['cloud', 15, -52, 0, 1.45], ['cloud', -14, -55, 0.1, 1.4], ['cloud', 26, -3, -0.1, 1.2],
   ],
 };
 
@@ -397,6 +437,29 @@ const RUGS = {
   moon: ['#333d78', '#5866b0', '#333d78', '#8a6bd1'],
 };
 
+function skyCanvasTexture() {
+  const [c, ctx] = canvas(1024, 1024);
+  const grad = ctx.createLinearGradient(0, 0, 0, 1024);
+  grad.addColorStop(0, '#44a5f2');
+  grad.addColorStop(0.45, '#78c7fb');
+  grad.addColorStop(0.82, '#bde6ff');
+  grad.addColorStop(1, '#e6f6ff');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 1024);
+  const r = rng(99);
+  for (let i = 0; i < 65; i++) {
+    const x = r() * 1024;
+    const y = r() * 1024;
+    const rx = 40 + r() * 110;
+    const ry = 18 + r() * 42;
+    ctx.fillStyle = `rgba(255,255,255,${0.14 + r() * 0.22})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, 7);
+    ctx.fill();
+  }
+  return texture(c);
+}
+
 function buildTabletop(biome: Biome) {
   const scene = new Scene();
   const look = LOOKS[biome];
@@ -407,15 +470,19 @@ function buildTabletop(biome: Biome) {
     mesh.receiveShadow = true;
     scene.add(mesh);
   };
-  const wood = deskTexture(look.desk[0], look.desk[1], 41);
-  wood.repeat.set(4, 4);
-  flat(new Mesh(new PlaneGeometry(260, 260), new MeshPhysicalMaterial({ map: wood, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4, envMapIntensity: 0.5 })), 0);
+  if (biome === 'sky') {
+    flat(new Mesh(new PlaneGeometry(260, 260), new MeshBasicMaterial({ map: skyCanvasTexture() })), -3);
+  } else {
+    const wood = deskTexture(look.desk[0], look.desk[1], 41);
+    wood.repeat.set(4, 4);
+    flat(new Mesh(new PlaneGeometry(260, 260), new MeshPhysicalMaterial({ map: wood, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4, envMapIntensity: 0.5 })), 0);
+  }
   if (biome === 'river') {
     flat(new Mesh(bank(-3.6, -33.6, 1), new MeshStandardMaterial({ color: '#79c267', roughness: 1 })), 0.08);
     flat(new Mesh(bank(-6.4, -30.6, 1), new MeshStandardMaterial({ color: '#e9fbff', roughness: 0.8 })), 0.16);
     flat(new Mesh(bank(-7, -30, 1), new MeshPhysicalMaterial({ map: riverTexture(), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05 })), 0.24);
   }
-  if (biome !== 'desk' && biome !== 'river') {
+  if (biome !== 'desk' && biome !== 'river' && biome !== 'sky') {
     const weave = rugTexture(
       RUGS[biome],
       5,
@@ -426,7 +493,7 @@ function buildTabletop(biome: Biome) {
   }
   LAYOUTS[biome].forEach(([kind, x, z, turn, scale], i) => {
     const o = props[kind](i * 17 + 3);
-    o.position.set(x, 0.1, z);
+    o.position.set(x, biome === 'sky' ? 0.5 + (i % 3) * 0.9 : 0.1, z);
     o.rotation.y = turn;
     o.scale.setScalar(scale);
     scene.add(o);

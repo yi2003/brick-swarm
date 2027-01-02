@@ -134,7 +134,7 @@ export function rugTexture(colors: string[], seed: number) {
 }
 
 /** Lane floors: one tile covers the full lane width and 8 units of length. */
-export function floorTexture(kind: 'planks' | 'sticks' | 'plate' | 'blocks' | 'tiles' | 'playfield' | 'moon', seed: number) {
+export function floorTexture(kind: 'planks' | 'sticks' | 'plate' | 'blocks' | 'tiles' | 'playfield' | 'moon' | 'sky', seed: number) {
   const [c, ctx] = canvas(1024, 1024);
   const r = rng(seed);
   if (kind === 'plate') {
@@ -233,6 +233,30 @@ export function floorTexture(kind: 'planks' | 'sticks' | 'plate' | 'blocks' | 't
         ctx.ellipse(x + d * 0.4, y + d, size * k, size * k * 0.86, 0, 0, 7);
         ctx.fill();
       }
+    }
+    return texture(c, 'repeat');
+  }
+  if (kind === 'sky') {
+    // Cloud-white & ice-blue ceramic toy-brick tiles for the floating Sky Island lane.
+    ctx.fillStyle = '#edf7ff';
+    ctx.fillRect(0, 0, 1024, 1024);
+    const n = 8;
+    const s = 1024 / n;
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        ctx.fillStyle = (i + j) % 2 === 0 ? '#f6fbff' : '#e4f2fe';
+        ctx.fillRect(i * s + 3, j * s + 3, s - 6, s - 6);
+        ctx.strokeStyle = 'rgba(92,168,225,.22)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(i * s + 2, j * s + 2, s - 4, s - 4);
+      }
+    }
+    // Delicate sky-cloud sheen puffs baked subtly across the deck.
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = r() > 0.4 ? 'rgba(255,255,255,.32)' : 'rgba(130,205,255,.12)';
+      ctx.beginPath();
+      ctx.arc(r() * 1024, r() * 1024, 12 + r() * 34, 0, 7);
+      ctx.fill();
     }
     return texture(c, 'repeat');
   }

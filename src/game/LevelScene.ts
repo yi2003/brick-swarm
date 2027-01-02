@@ -20,9 +20,9 @@ export class LevelScene {
 
   constructor(private readonly level: LevelDef, private readonly lane: Lane, look: Look) {
     const { biome } = level;
-    const floor = { desk: 'planks', river: 'sticks', track: 'plate', canyon: 'blocks', attic: 'planks', kitchen: 'tiles', arcade: 'playfield', moon: 'moon' } as const;
+    const floor = { desk: 'planks', river: 'sticks', track: 'plate', canyon: 'blocks', attic: 'planks', kitchen: 'tiles', arcade: 'playfield', moon: 'moon', sky: 'sky' } as const;
     const gap = level.drawbridge;
-    const mat = new MeshStandardMaterial({ map: floorTexture(floor[biome], 3), roughness: biome === 'track' || biome === 'arcade' ? 0.35 : 0.62 });
+    const mat = new MeshStandardMaterial({ map: floorTexture(floor[biome], 3), roughness: biome === 'track' || biome === 'arcade' || biome === 'sky' ? 0.38 : 0.62 });
     const deep = biome === 'canyon' || biome === 'arcade' || biome === 'kitchen';
     if (gap) {
       this.ribbon(NEAR_Z, gap.z0, (z) => -lane.halfAt(z), (z) => lane.halfAt(z), 0, deep, mat);
@@ -44,9 +44,10 @@ export class LevelScene {
     if (biome === 'kitchen') this.buildKitchen();
     if (biome === 'arcade') this.buildArcade();
     if (biome === 'moon') this.buildMoon();
+    if (biome === 'sky') this.buildSky();
 
     // Catches live shadows on top of the baked desk picture.
-    const catcher = new Mesh(new PlaneGeometry(40, 66), new ShadowMaterial({ color: '#3a1c08', opacity: 0.38 }));
+    const catcher = new Mesh(new PlaneGeometry(40, 66), new ShadowMaterial({ color: biome === 'sky' ? '#1c5c96' : '#3a1c08', opacity: biome === 'sky' ? 0.16 : 0.38 }));
     catcher.rotation.x = -Math.PI / 2;
     catcher.position.set(0, 0.04, -21);
     catcher.receiveShadow = true;
@@ -348,6 +349,53 @@ export class LevelScene {
             k.add(new TorusGeometry(1.4, 0.12, 8, 36), '#ffe9b8', { x, y: 2.2, z, rx: 1.2, ry: 0.3 });
           }
         }
+    });
+  }
+
+  /** Aerial sky-island scenery: fluffy brick clouds, floating golden rings, colorful hot-air balloons, tiny brick planes & a rainbow arch. */
+  private buildSky() {
+    this.solid((k) => {
+      // Brick rainbow arch floating off the left edge of the lane.
+      const rbZ = -19;
+      const rbX = this.lane.x(-this.lane.halfAt(rbZ) - 3.6, rbZ);
+      const bands = ['#f23a36', '#ff9d14', '#ffcf2e', '#3cb962', '#2f9df6'];
+      bands.forEach((col, bi) => {
+        const rad = 2.6 - bi * 0.28;
+        for (let a = 0; a <= 8; a++) {
+          const ang = (a / 8) * Math.PI;
+          k.brick(0.45, 0.36, 0.55, col, rbX + Math.cos(ang) * rad, 1.6 + Math.sin(ang) * rad, rbZ, { pitch: 0, rz: ang - Math.PI / 2 });
+        }
+      });
+      k.brick(1.9, 0.7, 1.2, '#ffffff', rbX - 2.3, 1.25, rbZ, { pitch: 0.45 });
+      k.brick(1.9, 0.7, 1.2, '#ffffff', rbX + 2.3, 1.25, rbZ, { pitch: 0.45 });
+
+      // Side floating clouds, golden rings, tiny hot-air balloons & mini propeller planes.
+      const zs = [-7, -15, -24, -33, -40];
+      for (const s of [-1, 1]) {
+        zs.forEach((z, i) => {
+          const x = this.lane.x(s * (this.lane.halfAt(z) + 2.7 + (i % 2) * 1.1), z);
+          const cy = 0.8 + ((i + (s > 0 ? 1 : 0)) % 3) * 0.75;
+          // Brick cloud puff
+          k.brick(2.8, 0.75, 1.9, '#ffffff', x, cy, z, { pitch: 0.48 });
+          k.brick(1.8, 0.7, 1.4, '#eef8ff', x - s * 0.45, cy + 0.65, z + 0.1, { pitch: 0.48 });
+          if (i === 1 && s > 0) {
+            // Floating golden crystal ring
+            k.add(new TorusGeometry(1.05, 0.16, 8, 28), '#ffd02e', { x, y: cy + 2.2, z, ry: 0.4 });
+          } else if (i === 3 && s < 0) {
+            k.add(new TorusGeometry(0.95, 0.15, 8, 28), '#ffd02e', { x, y: cy + 2.0, z, ry: -0.35 });
+          } else if (i === 2 && s > 0) {
+            // Tiny colorful brick hot-air balloon
+            k.brick(0.65, 0.55, 0.65, '#c78c4e', x, cy + 1.1, z, { pitch: 0.35 });
+            k.add(new SphereGeometry(1.15, 18, 14), '#ff5f7e', { x, y: cy + 2.9, z });
+            k.add(new TorusGeometry(1.12, 0.12, 8, 24), '#ffcf2e', { x, y: cy + 2.9, z, rx: Math.PI / 2 });
+          } else if (i === 0 && s > 0) {
+            // Tiny brick propeller glider
+            k.brick(0.45, 0.38, 1.5, '#ffffff', x, cy + 1.55, z, { pitch: 0, ry: -0.5 });
+            k.brick(1.8, 0.16, 0.45, '#54cdfa', x, cy + 1.68, z, { pitch: 0, ry: -0.5 });
+            k.brick(0.65, 0.12, 0.12, '#ffcf2e', x - 0.35, cy + 1.62, z - 0.65, { pitch: 0, ry: -0.5 });
+          }
+        });
+      }
     });
   }
 

@@ -232,7 +232,7 @@ export class Hud {
     this.bossName.textContent = boss;
     this.shownHp = -1;
     this.phaseTag.textContent = '';
-    this.bossFill.classList.remove('phase2', 'shielded', 'staggered');
+    this.bossFill.classList.remove('phase2', 'shielded', 'staggered', 'frenzy', 'decay');
     this.eultWrap.hidden = i < 4;
     this.eultWrap.classList.remove('warn', 'active');
     this.eultTag.textContent = 'ENEMY ULT';
@@ -249,7 +249,19 @@ export class Hud {
     this.bossFill.style.transform = `scaleX(${v / max})`;
   }
 
-  setPhase(phase: number, shielded: boolean, staggerLeft = 0) {
+  setPhase(phase: number, shielded: boolean, staggerLeft = 0, mode: 'normal' | 'frenzy' | 'decay' = 'normal') {
+    this.bossFill.classList.toggle('frenzy', mode === 'frenzy');
+    this.bossFill.classList.toggle('decay', mode === 'decay');
+    if (mode === 'frenzy') {
+      this.phaseTag.textContent = 'CRIMSON FRENZY! · OVERDRIVE';
+      this.bossFill.classList.remove('staggered', 'shielded');
+      return;
+    }
+    if (mode === 'decay') {
+      this.phaseTag.textContent = 'DECAY MODE · BURNED OUT!';
+      this.bossFill.classList.remove('staggered', 'shielded');
+      return;
+    }
     if (staggerLeft > 0) {
       this.phaseTag.textContent = phase >= 2
         ? `PHASE ${phase} · STAGGERED! (${staggerLeft.toFixed(1)}s)`

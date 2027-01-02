@@ -3,9 +3,9 @@
  * plus Level-4 marble and Level-5 beacon. Mend, spring and triple come back in Levels 6, 7 and 8.
  */
 export type Reward = 'twin' | 'triple' | 'jet' | 'golem' | 'mend' | 'drum' | 'spring' | 'marble' | 'beacon';
-export type BossKind = 'trex' | 'gorilla' | 'dragon' | 'crab' | 'robot' | 'squid';
+export type BossKind = 'trex' | 'gorilla' | 'dragon' | 'crab' | 'robot' | 'squid' | 'cyclops';
 export type BossAttack = 'slam' | 'boulder' | 'shock';
-export type Biome = 'desk' | 'river' | 'track' | 'canyon' | 'attic' | 'kitchen' | 'arcade' | 'moon';
+export type Biome = 'desk' | 'river' | 'track' | 'canyon' | 'attic' | 'kitchen' | 'arcade' | 'moon' | 'sky';
 export type { PropDef, PropKind } from './ArenaProps';
 import type { PropDef } from './ArenaProps';
 export type { TowerDef } from './Towers';
@@ -384,13 +384,13 @@ export const LEVELS: LevelDef[] = [
       { kind: 'syrup', u: 0, z: -23, r: 2.9 },
     ],
     towers: [{ u: 3.4, z: -32, hp: 95, reinforce: 8, every: 8.5, scale: 0.9 }],
-    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1240, melt: 33, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 8.2 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 68 }],
+    bosses: [{ kind: 'crab', name: 'Skillet Crab', hp: 1180, melt: 34, u: 0, z: -39.5, scale: 1.45, main: true, crown: true, sway: { amp: 3, period: 8.2 }, attacks: ['slam', 'boulder', 'slam', 'shock'], roarEvery: 7, minions: 68 }],
     waves: [
       { at: 3.5, n: 16, over: 6 },
       { at: 12, n: 60, over: 8, brutes: 2, flankers: 4, vanguards: 2 },
       { at: 24, n: 145, over: 10, brutes: 4, flankers: 6, vanguards: 2, disruptors: 2 },
-      { at: 37, n: 245, over: 11, brutes: 6, flankers: 8, vanguards: 3, disruptors: 3 },
-      { at: 50, n: 340, over: 12, brutes: 9, flankers: 8, vanguards: 4, disruptors: 4 },
+      { at: 37, n: 225, over: 11, brutes: 6, flankers: 8, vanguards: 3, disruptors: 3 },
+      { at: 50, n: 310, over: 12, brutes: 8, flankers: 8, vanguards: 4, disruptors: 4 },
     ],
     loop: 11.5,
     enemyStrip: { u0: -4.2, u1: 4.2, z0: -4, z1: -21 },
@@ -474,7 +474,7 @@ export const LEVELS: LevelDef[] = [
     towers: [{ u: 3.8, z: -32, hp: 100, reinforce: 8, every: 8.5, scale: 0.9 }],
     bosses: [
       { kind: 'squid', name: 'Star Pup', hp: 170, melt: 19, u: -4.4, z: -34, scale: 0.66, advance: 0.2, roarEvery: 11, minions: 9 },
-      { kind: 'squid', name: 'Captain Squid', hp: 1860, melt: 30, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 9.5 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 88 },
+      { kind: 'squid', name: 'Captain Squid', hp: 1860, melt: 32, u: 0, z: -39.8, scale: 1.45, main: true, crown: true, sway: { amp: 2.4, period: 9.5 }, attacks: ['shock', 'slam', 'boulder'], roarEvery: 7, minions: 88 },
     ],
     waves: [
       { at: 3.5, n: 16, over: 6 },
@@ -486,5 +486,49 @@ export const LEVELS: LevelDef[] = [
     ],
     loop: 11.5,
     enemyStrip: { u0: -4.3, u1: 3.4, z0: -4, z1: -24 },
+  },
+  {
+    name: 'Cloudtop Citadel',
+    tip: 'dodge the thin eye beam! Break the Biplane crate to bomb the sky lane.',
+    objective: { id: 'jet', label: 'Call in the Brick Biplane' },
+    biome: 'sky',
+    lane: {
+      half: (z) => 7.4 - 0.75 * smooth(-17, -22, z) + 0.85 * smooth(-29, -34, z),
+      center: (z) => 1.75 * Math.sin(((z + 1.5) * Math.PI * 2) / 36) * smooth(0, -5, z) * (1 - smooth(-24, -32, z)),
+      height: (z) => 2.1 + 0.85 * smooth(-6, -15, z),
+    },
+    walls: [{ u: -3.9, z0: -12, z1: -23 }],
+    gates: [
+      { u: -2.0, z: -9.5, w: 3.2, op: 'mul', value: 3, color: 'yellow', slide: { amp: 1.5, period: 4.1 } },
+      { u: 2.8, z: -9.5, w: 3.0, op: 'add', value: 2, color: 'blue', slide: { amp: 1.0, period: 4.4, phase: 2 }, flip: { every: 12.5, dur: 2.5, value: 5, phase: 6 } },
+      { u: 0.4, z: -15.0, w: 3.0, op: 'sub', value: 5, color: 'hazard', slide: { amp: 3.2, period: 3.3 } },
+      { u: -1.4, z: -19.0, w: 3.0, op: 'mul', value: 4, color: 'yellow', slide: { amp: 1.8, period: 4.4, phase: 1.8 } },
+      { u: 2.7, z: -19.0, w: 2.9, op: 'add', value: 3, color: 'blue', slide: { amp: 1.1, period: 4.7, phase: 0.8 }, upgrade: { every: 70, max: 5 } },
+      { u: 0.2, z: -23.0, w: 2.9, op: 'div', value: 2, color: 'hazard', slide: { amp: 3.1, period: 3.6, phase: 1.1 } },
+      { u: -1.6, z: -28.0, w: 3.3, op: 'mul', value: 6, color: 'purple', slide: { amp: 2.6, period: 5.0, phase: 1 } },
+      { u: 3.3, z: -28.0, w: 2.9, op: 'add', value: 4, color: 'blue', slide: { amp: 1.2, period: 4.3, phase: 2.2 } },
+    ],
+    // Level 1 callback: Twin -> Brick Biplane Bomber (jet) -> Golem!
+    crates: [
+      { u: -5.6, z: -13.5, hp: 16, reward: 'twin' },
+      { u: 5.5, z: -19.5, hp: 22, reward: 'jet' },
+      { u: -5.1, z: -29.5, hp: 46, reward: 'golem' },
+    ],
+    boosts: [{ u0: -7.2, u1: -4.0, z0: -11, z1: -24, speed: 1.65, rapid: 1.18 }],
+    props: [{ kind: 'bounce', u: 4.9, z: -12.5, kick: 1.2 }],
+    towers: [{ u: -4.2, z: -32, hp: 95, reinforce: 7, every: 9, scale: 0.9 }],
+    bosses: [
+      { kind: 'cyclops', name: 'Crystal Imp', hp: 160, melt: 19, u: 4.4, z: -33.5, scale: 0.62, advance: 0.2, roarEvery: 11, minions: 8 },
+      { kind: 'cyclops', name: 'Diamond Cyclops', hp: 1680, melt: 32, u: 0, z: -39.8, scale: 1.48, main: true, crown: true, sway: { amp: 2.5, period: 9.0 }, attacks: ['boulder', 'shock', 'slam'], roarEvery: 7.5, minions: 76 },
+    ],
+    waves: [
+      { at: 3.5, n: 16, over: 6 },
+      { at: 13, n: 70, over: 8, brutes: 2, flankers: 6, disruptors: 2 },
+      { at: 25, n: 185, over: 10, brutes: 4, flankers: 8, vanguards: 2, disruptors: 3 },
+      { at: 37, n: 300, over: 11, brutes: 6, flankers: 10, vanguards: 4, disruptors: 4 },
+      { at: 50, n: 560, over: 12, brutes: 12, flankers: 12, vanguards: 5, disruptors: 5 },
+    ],
+    loop: 11.5,
+    enemyStrip: { u0: -3.4, u1: 4.6, z0: -4, z1: -24 },
   },
 ];

@@ -88,13 +88,14 @@ export class Autopilot {
       }
     }
     let next: ModeId = 'standard';
-    if (flankThreat && has('spread')) next = has('bomber') && Math.random() < 0.35 ? 'bomber' : 'spread';
-    else if (game.towers.some((t) => t.alive && t.hp < t.def.hp) && has('bomber')) next = 'bomber';
-    else if (main && main.shield > 0 && has('bomber')) next = 'bomber';
-    else if (main && main.roar >= 0 && main.attack === 'slam' && has('shield')) next = 'shield';
+    const healthy = game.units.friends.n > 55;
+    if (flankThreat && has('spread')) next = healthy && has('bomber') && Math.random() < 0.3 ? 'bomber' : 'spread';
+    else if (healthy && game.towers.some((t) => t.alive && t.hp < t.def.hp) && has('bomber')) next = 'bomber';
+    else if (healthy && main && main.shield > 0 && has('bomber')) next = 'bomber';
+    else if (healthy && main && main.roar >= 0 && main.attack === 'slam' && has('shield')) next = 'shield';
     else if (game.level.gates.filter((g) => Math.abs(g.z + 10) < 8).length >= 2 && has('spread')) next = Math.random() < 0.55 ? 'spread' : 'standard';
-    else if (game.enemyFront() > -14 && game.units.friends.n > 35 && has('shield')) next = 'shield';
-    else next = unlocked[(Math.random() * unlocked.length) | 0] ?? 'standard';
+    else if (game.enemyFront() > -14 && healthy && has('shield')) next = 'shield';
+    else next = Math.random() < 0.7 ? (Math.random() < 0.6 ? 'standard' : 'spread') : (unlocked[(Math.random() * unlocked.length) | 0] ?? 'standard');
     if (next !== game.mode) game.setMode(next);
   }
 
@@ -107,8 +108,12 @@ export class Autopilot {
     const step = 0.5;
     const seen = new Set<number>();
     for (const w of level.walls) if (Math.abs(u - w.u) < 0.55) return 0;
-    // Dodge Boss Leap Slam red landing circle when close, then focus-fire the Boss during its grounded counterattack window!
-    if (game.enemyUltState === 'warning' && game.enemyUltZone) {
+    // Dodge L5-L8 Leap Slam red landing circle or L9 thin Eye Beam line; counterattack grounded Boss when recovering.
+    if (game.enemyUltKind === 'eyeBeam' && (game.enemyUltState === 'warning' || game.enemyUltState === 'beam') && game.enemyUltZone) {
+      const ez = game.enemyUltZone;
+      if (Math.abs(u - ez.u) < ez.halfW + 0.55) return 0.08;
+      worth += 5;
+    } else if (game.enemyUltState === 'warning' && game.enemyUltZone) {
       const ez = game.enemyUltZone;
       if (Math.abs(u - ez.u) < ez.r + 0.4) {
         if (ez.z > -16) return 0.15;

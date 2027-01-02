@@ -14,7 +14,7 @@ const check = (ok, name, detail = '') => {
 const h = await start();
 const open = (o) => h.open({ ...o, onProblem: (m) => check(false, m) });
 const small = { width: 240, height: 400 };
-const LEVELS = 8;
+const LEVELS = 9;
 
 /** The autopilot, which plays by the same rules as a person, must be able to win each level. */
 const demo = (level) => async () => {
@@ -123,8 +123,11 @@ const human = (levels) => async () => {
         const reach = g.lane.halfAt(0) - 1.4;
         for (let u = -reach; u <= reach; u += 0.4) {
           let s = -Math.abs(u) * 0.12;
-          // Dodge Boss Leap Slam red landing ring, then counterattack when grounded.
-          if (g.enemyUltState === 'warning' && g.enemyUltZone) {
+          // Dodge Boss Leap Slam red landing ring or L9 thin Eye Beam line; counterattack when grounded.
+          if (g.enemyUltKind === 'eyeBeam' && (g.enemyUltState === 'warning' || g.enemyUltState === 'beam') && g.enemyUltZone) {
+            const ez = g.enemyUltZone;
+            if (Math.abs(u - ez.u) < ez.halfW + 0.55) s -= 32;
+          } else if (g.enemyUltState === 'warning' && g.enemyUltZone) {
             const ez = g.enemyUltZone;
             if (Math.abs(u - ez.u) < ez.r + 0.5) s -= 32;
           } else if (g.enemyUltState === 'recovering' && g.enemyUltZone) {
@@ -241,6 +244,7 @@ const parts = {
   demo6: demo(6),
   demo7: demo(7),
   demo8: demo(8),
+  demo9: demo(9),
 
   /** Each unit and its copies use a gate once; overflow turns into super bricks. */
   async gates() {
@@ -373,7 +377,7 @@ const parts = {
       const l = await get(() => (advance(3), brickSwarm.levelIndex + 1));
       if (l !== n) check(false, `key ${n} jumps to level ${n}`, l);
     }
-    check(true, 'keys 1 to 8 jump between levels');
+    check(true, 'keys 1 to 9 jump between levels');
     await p.keyboard.press('KeyM');
     await p.keyboard.press('KeyH');
     await p.keyboard.press('KeyF');
@@ -491,7 +495,7 @@ const parts = {
     const r = await p.evaluate(async () => {
       const a = brickSwarm.audio;
       await new Promise((f) => setTimeout(f, 300));
-      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'heavyHit', 'shieldBreak', 'partBreak', 'ultAlarm', 'enemyUlt', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
+      for (const f of ['fire', 'clash', 'knock', 'bossHit', 'heavyHit', 'shieldBreak', 'partBreak', 'ultAlarm', 'enemyUlt', 'eyeBeam', 'frenzyRevive', 'reward', 'blast', 'jet', 'drum', 'marble', 'beacon', 'charged', 'champion', 'roar', 'breach', 'win', 'lose', 'mode', 'pick', 'lever', 'bounce', 'hazard', 'ult', 'ufo', 'tower', 'toast', 'gust', 'magnet', 'laser', 'bumper', 'warp']) a[f]();
       for (const k of ['slam', 'boulder', 'shock']) a.telegraph(k);
       for (const m of ['standard', 'spread', 'shield', 'bomber']) a.fire(m);
       a.gate(3);
@@ -586,7 +590,7 @@ const parts = {
       // Capture dens after the switch probe — loading levels resets props/boosts.
       const dens = [];
       let maxProps = 0;
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 9; i++) {
         g.load(i);
         dens.push((g.level.props ?? []).length + g.level.crates.length + (g.level.towers ?? []).length);
         maxProps = Math.max(maxProps, (g.level.props ?? []).length);
@@ -1079,13 +1083,13 @@ const parts = {
    * Active autopilot (moves, dodges hazards, modes, ultimates) must still win them all.
    */
   afk: afk([1, 2, 3, 4, 5]),
-  afkLate: afk([6, 7, 8]),
+  afkLate: afk([6, 7, 8, 9]),
   /**
    * Realistic human-like play: ~0.4–0.7s reaction lag, aim jitter, mostly Rapid/Spread,
    * ultimates at human timing. Must win every level without getting instantly flooded.
    */
   human: human([1, 2, 3, 4, 5]),
-  humanLate: human([6, 7, 8]),
+  humanLate: human([6, 7, 8, 9]),
 
   /**
    * Narrow portrait HUD: ability + troop rows must fit inside 360×800 and 390×844,
@@ -1230,11 +1234,13 @@ const parts = {
       const laneW = g.lane.halfAt(zone.z) * 2;
       const radiusRatio = zone.r / laneW;
       const safeFromCannon = zone.z <= -9.5 && zone.z >= -27;
-      // Advance to right before impact, then pack 60 regulars + 8 shield/super elites at the landing zone!
+      // Advance to right before impact, disable lane hazards for isolated measurement, then pack 60 regulars + 8 elites!
       advance(38); // t = 1.267s, ~2 frames before impact
+      for (const gt of g.gates) gt.state.active = false;
       for (let i = 0; i < 60; i++) {
         const a = (i / 60) * Math.PI * 2;
-        const dist = (i % 6) * 0.45;
+        // Half inside the circular landing zone (0.4..zone.r-0.2), half in the surrounding marching wave outside the circle.
+        const dist = i < 30 ? 0.4 + (i / 30) * (zone.r - 0.6) : zone.r + 0.6 + ((i - 30) / 30) * 2.2;
         g.units.friends.add(zone.u + Math.cos(a) * dist, zone.z + Math.sin(a) * dist, 1, false, 0xffffffff);
       }
       for (let i = 0; i < 8; i++) {
@@ -1242,7 +1248,7 @@ const parts = {
         g.units.friends.add(zone.u + Math.cos(a) * 1.1, zone.z + Math.sin(a) * 1.1, 3, i % 2 === 0, 0xffffffff, i % 2 === 1 ? 1 : 0);
       }
       const friendsBefore = g.units.friends.n;
-      advance(4); // just past 1.3s impact -> measure exact slam impact before elites walk into Boss to counterattack
+      advance(12, (game) => game.enemyUltState === 'recovering'); // stop on exact landing frame before survivors charge into Boss
       const landedRecovering = g.enemyUltState === 'recovering' && Math.abs(crab.z - zone.z) < 0.2 && g.leapHeight === 0;
       const kills = g.lastLeapKills;
       const friendsAfter = g.units.friends.n;
@@ -1340,6 +1346,107 @@ const parts = {
     check(r.counterDmg > 0 && r.returnedHome, 'Boss stays grounded for counterattack damage then leaps back home', JSON.stringify({ counterDmg: r.counterDmg, returned: r.returnedHome }));
     check(r.capWorked, 'L8 Captain Squid stagger capped at 14% max HP with recovery shockwave', `${r.staggerDmg} <= ${r.maxAllowed}`);
     check(r.l8HighHpSlams === 1 && r.l8LowHpSlams === 2 && r.nonOverlapping && r.bothSafe, 'L8 leaps 1x above 50% HP and 2x non-overlapping at <=50% HP', JSON.stringify({ hi: r.l8HighHpSlams, lo: r.l8LowHpSlams, sep: r.nonOverlapping, safe: r.bothSafe }));
+  },
+
+  /** Level 9 Sky Island: Biplane bomber crate, thin Eye Beam ULT, and self-revival Crimson Frenzy -> Grey Decay lifecycle. */
+  async level9() {
+    const p = await open({ width: 390, height: 844, touch: true });
+    const r = await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(8); // Level 9: Cloudtop Citadel (sky biome)
+      g.state = 'playing';
+      const isSky = g.level.biome === 'sky';
+      const jetCrate = g.crates.find((c) => c.def.reward === 'jet');
+      const boss = g.bosses.find((b) => b.def.main);
+      const isCyclops = boss?.def.kind === 'cyclops';
+
+      // 1) Biplane bomber crate grants jet & completes bonus objective.
+      g.units.enemies.n = 0;
+      g.units.friends.n = 0;
+      for (let i = 0; i < (jetCrate?.hp ?? 22) + 4; i++) {
+        g.units.friends.add(jetCrate.def.u + (i % 5 - 2) * 0.18, jetCrate.def.z + 1.3, 1, false, 0xffffffff);
+      }
+      advance(55);
+      const jetGranted = !!g.jet && g.objectiveDone;
+
+      // 2) Thin Eye Beam ULT: narrow warning line (halfW <= 1.0), razor-thin fire, capped kills (<= 10), elites survive.
+      g.units.enemies.n = 0;
+      g.units.friends.n = 0;
+      g.enemyUltMeter = 1;
+      advance(10);
+      const beamWarn = g.enemyUltState === 'warning' && g.enemyUltKind === 'eyeBeam' && (g.enemyUltZone?.halfW ?? 9) <= 1.0;
+      const beamU = g.enemyUltZone?.u ?? 0;
+      // Pack 35 regular soldiers + 6 elites along the beam line right before firing.
+      advance(60); // ~1.16s into 1.2s warning
+      for (let i = 0; i < 35; i++) g.units.friends.add(beamU + ((i % 3) - 1) * 0.25, -8 - i * 0.65, 1, false, 0xffffffff);
+      for (let i = 0; i < 6; i++) g.units.friends.add(beamU, -10 - i * 3, 3, i % 2 === 0, 0xffffffff, i % 2 === 1 ? 1 : 0);
+      advance(6); // fires thin beam!
+      const beamFiring = g.enemyUltState === 'beam' && g.enemyUltCount === 1;
+      const beamKills = g.lastLeapKills;
+      let elitesLeft = 0;
+      for (let i = 0; i < g.units.friends.n; i++) {
+        if (g.units.friends.hp[i] > 0 && (g.units.friends.big[i] === 1 || g.units.friends.troop[i] === 1)) elitesLeft++;
+      }
+
+      // 3) Self-revival into Crimson Frenzy when base HP hits 0 -> rapid red eye beams -> burns out into Grey Decay -> death!
+      g.units.friends.n = 0;
+      g.units.enemies.n = 0;
+      boss.phase = 2;
+      boss.detached = 2;
+      boss.hp = 6;
+      boss.shield = 0;
+      boss.stagger = 0;
+      boss.open = 20;
+      for (let i = 0; i < 6; i++) g.units.friends.add(boss.u, boss.z + boss.target.r - 0.1, 2, false, 0xffffffff);
+      advance(12);
+      const revivedFrenzy = boss.frenzyState === 'frenzy' && boss.hp > 100 && g.state === 'playing' && document.querySelector('.boss-fill').classList.contains('frenzy');
+      const beamsAtFrenzyStart = g.enemyUltCount;
+      // Let Crimson Frenzy run for ~6s -> must fire rapid beams (>=2) and transition into Grey Decay!
+      advance(60 * 6);
+      const frenzyBeams = g.enemyUltCount - beamsAtFrenzyStart;
+      const enteredDecay = boss.frenzyState === 'decay' && document.querySelector('.boss-fill').classList.contains('decay');
+      const hpInDecay = boss.hp;
+      // Let Grey Decay crumble Boss to 0 -> win!
+      advance(60 * 11, (game) => game.state !== 'playing');
+      const decayedToWin = g.state === 'won' && boss.hp === 0;
+
+      return { isSky, isCyclops, jetGranted, beamWarn, beamFiring, beamKills, elitesLeft, revivedFrenzy, frenzyBeams, enteredDecay, hpInDecay, decayedToWin };
+    });
+
+    // Capture 3 live portrait proof screenshots of Level 9: Normal Eye Beam, Crimson Frenzy, and Grey Decay!
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(8);
+      g.begin();
+      g.enemyUltMeter = 1;
+      advance(76); // mid thin cyan Eye Beam!
+    });
+    await p.screenshot({ path: `${shots}level9-sky-beam.png` });
+
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      g.load(8);
+      g.begin();
+      const boss = g.bosses.find((b) => b.def.main);
+      boss.phase = 2;
+      boss.detached = 2;
+      boss.hp = 4;
+      boss.open = 20;
+      for (let i = 0; i < 6; i++) g.units.friends.add(boss.u, boss.z + boss.target.r - 0.1, 2, false, 0xffffffff);
+      advance(56); // revived Crimson Frenzy firing rapid red beam!
+    });
+    await p.screenshot({ path: `${shots}level9-crimson-frenzy.png` });
+
+    await p.evaluate(() => {
+      const g = brickSwarm;
+      advance(60 * 5.2); // burned out into ash-grey Decay Mode!
+    });
+    await p.screenshot({ path: `${shots}level9-grey-decay.png` });
+
+    check(r.isSky && r.isCyclops && r.jetGranted, 'Level 9 Sky Island spawns Diamond Cyclops & Level-1 style Biplane bomber crate', JSON.stringify({ sky: r.isSky, cyclops: r.isCyclops, jet: r.jetGranted }));
+    check(r.beamWarn && r.beamFiring && r.beamKills <= 10 && r.elitesLeft === 6, 'Diamond Cyclops fires thin focused Eye Beam with capped kills (<=10) & elites survive', JSON.stringify({ warn: r.beamWarn, fire: r.beamFiring, kills: r.beamKills, elites: r.elitesLeft }));
+    check(r.revivedFrenzy && r.frenzyBeams >= 2, 'Boss self-revives into blazing Crimson Frenzy and fires rapid red Eye Beams', JSON.stringify({ revived: r.revivedFrenzy, beams: r.frenzyBeams }));
+    check(r.enteredDecay && r.decayedToWin, 'Crimson Frenzy burns out into ash-grey Decay Mode and crumbles to victory', JSON.stringify({ decay: r.enteredDecay, hpInDecay: Math.round(r.hpInDecay), won: r.decayedToWin }));
   },
 };
 

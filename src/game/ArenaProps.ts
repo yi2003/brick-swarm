@@ -1,4 +1,4 @@
-import { CircleGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, PlaneGeometry, RingGeometry } from 'three';
+import { CircleGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, PlaneGeometry, RingGeometry, SphereGeometry, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { buildGadget, buildPortalExit, gadgetNeed, isGadget } from './Gadgets';
 import type { GadgetKind } from './Gadgets';
@@ -319,7 +319,39 @@ export function buildEnemyUltTelegraph() {
   airShadow.rotation.x = -Math.PI / 2;
   airShadow.visible = false;
 
-  g.add(target, airShadow);
+  // --- Level 9 Diamond Cyclops thin Eye Beam telegraph + focused razor-thin laser line ---
+  const beamGroup = new Group();
+  const beamLineMat = new MeshBasicMaterial({ color: '#ff2b3a', transparent: true, opacity: 0.35, depthWrite: false });
+  const beamLine = new Mesh(new PlaneGeometry(1, 1), beamLineMat);
+  beamLine.rotation.x = -Math.PI / 2;
+  const beamCoreStripMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.88, depthWrite: false });
+  const beamCoreStrip = new Mesh(new PlaneGeometry(0.18, 1), beamCoreStripMat);
+  beamCoreStrip.rotation.x = -Math.PI / 2;
+  beamCoreStrip.position.y = 0.02;
+
+  const beamOuterMat = new MeshBasicMaterial({ color: '#38e8ff', transparent: true, opacity: 0.62, depthWrite: false });
+  const beamOuter = new Mesh(new CylinderGeometry(0.24, 0.24, 1, 12, 1, true), beamOuterMat);
+  const beamInnerMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.96, depthWrite: false });
+  const beamInner = new Mesh(new CylinderGeometry(0.1, 0.1, 1, 10, 1, true), beamInnerMat);
+  const beamRay = new Group();
+  beamRay.add(beamOuter, beamInner);
+  beamRay.visible = false;
+
+  const eyeOrbMat = new MeshBasicMaterial({ color: '#66f2ff', transparent: true, opacity: 0.85, depthWrite: false });
+  const eyeOrb = new Mesh(new SphereGeometry(0.45, 16, 12), eyeOrbMat);
+  const tipOrbMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false });
+  const tipOrb = new Mesh(new SphereGeometry(0.38, 14, 10), tipOrbMat);
+  tipOrb.visible = false;
+
+  beamGroup.add(beamLine, beamCoreStrip, beamRay, eyeOrb, tipOrb);
+  beamGroup.visible = false;
+
+  const beamFrom = new Vector3();
+  const beamTo = new Vector3();
+  const beamDir = new Vector3();
+  const upAxis = new Vector3(0, 1, 0);
+
+  g.add(target, airShadow, beamGroup);
   g.traverse((o) => { o.renderOrder = 7; });
 
   return {
@@ -338,6 +370,7 @@ export function buildEnemyUltTelegraph() {
     ) {
       g.visible = true;
       target.visible = true;
+      beamGroup.visible = false;
       target.position.set(landX, landY, landZ);
       target.scale.set(r, 1, r);
 
@@ -362,16 +395,86 @@ export function buildEnemyUltTelegraph() {
     showShadowOnly(bossX: number, bossFloorY: number, bossZ: number, r: number, bossHeight: number) {
       g.visible = true;
       target.visible = false;
+      beamGroup.visible = false;
       airShadow.visible = true;
       airShadow.position.set(bossX, bossFloorY, bossZ);
       const airScale = Math.max(1.1, r * (0.85 - Math.min(0.45, bossHeight * 0.032)));
       airShadow.scale.set(airScale, 1, airScale);
       airShadowMat.opacity = Math.max(0.18, 0.48 - bossHeight * 0.02);
     },
+    showEyeBeam(
+      eyeX: number,
+      eyeY: number,
+      eyeZ: number,
+      endX: number,
+      floorY: number,
+      endZ: number,
+      halfW: number,
+      firing: boolean,
+      progress: number,
+      t: number,
+      frenzy: boolean,
+    ) {
+      g.visible = true;
+      target.visible = false;
+      airShadow.visible = false;
+      beamGroup.visible = true;
+
+      const lenZ = Math.max(2, Math.abs(endZ - eyeZ));
+      const midZ = (eyeZ + endZ) * 0.5;
+      const midX = (eyeX + endX) * 0.5;
+      const yaw = Math.atan2(endX - eyeX, endZ - eyeZ);
+      const p = MathUtils.clamp(progress, 0, 1);
+      const blink = 0.78 + 0.22 * Math.sin(t * (frenzy ? 38 : 26));
+
+      // Sleek thin ground warning strip along the beam trajectory (rotation.z = yaw matches XZ direction when rotation.x = -PI/2).
+      beamLine.position.set(midX, floorY + 0.16, midZ);
+      beamLine.rotation.z = yaw;
+      beamLine.scale.set(halfW * 2, lenZ, 1);
+      beamLineMat.color.set(frenzy ? '#ff1724' : '#ff2e3d');
+      beamLineMat.opacity = firing ? 0.48 : (0.18 + 0.28 * p) * blink;
+
+      beamCoreStrip.position.set(midX, floorY + 0.18, midZ);
+      beamCoreStrip.rotation.z = yaw;
+      beamCoreStrip.scale.set(firing ? 1.5 : 0.45 + 0.7 * p, lenZ, 1);
+      beamCoreStripMat.color.set(firing ? '#ffffff' : frenzy ? '#ff8a8a' : '#8bf6ff');
+      beamCoreStripMat.opacity = firing ? 0.92 : (0.45 + 0.45 * p) * blink;
+
+      // Eye charge glow orb
+      eyeOrb.position.set(eyeX, eyeY, eyeZ);
+      eyeOrb.scale.setScalar(firing ? 1.45 + 0.25 * Math.sin(t * 45) : 0.45 + 0.85 * p);
+      eyeOrbMat.color.set(frenzy ? '#ff2a2a' : '#5ef2ff');
+      eyeOrbMat.opacity = firing ? 0.95 : 0.45 + 0.45 * p;
+
+      if (firing) {
+        // Razor-thin focused laser beam from the Boss eye directly down the narrow path
+        beamFrom.set(eyeX, eyeY, eyeZ);
+        beamTo.set(endX, floorY + 0.26, endZ);
+        beamDir.subVectors(beamTo, beamFrom);
+        const dist = Math.max(0.5, beamDir.length());
+        beamRay.visible = true;
+        beamRay.position.copy(beamFrom).addScaledVector(beamDir, 0.5);
+        beamRay.quaternion.setFromUnitVectors(upAxis, beamDir.normalize());
+        const pulse = 0.85 + 0.22 * Math.sin(t * 50);
+        beamRay.scale.set(pulse, dist, pulse);
+        beamOuterMat.color.set(frenzy ? '#ff2222' : '#38e8ff');
+        beamOuterMat.opacity = 0.68;
+        beamInnerMat.opacity = 0.96;
+
+        tipOrb.visible = true;
+        tipOrb.position.copy(beamTo);
+        tipOrb.scale.setScalar(1.0 + 0.35 * Math.sin(t * 42));
+        tipOrbMat.color.set(frenzy ? '#ff9494' : '#c8fcff');
+      } else {
+        beamRay.visible = false;
+        tipOrb.visible = false;
+      }
+    },
     hide() {
       g.visible = false;
       target.visible = false;
       airShadow.visible = false;
+      beamGroup.visible = false;
     },
   };
 }

@@ -227,6 +227,10 @@ export interface BossPose {
   hurt: number;
   /** 0..1 stagger dizzy state. */
   stagger?: number;
+  /** Level 9 Diamond Cyclops lifecycle state: normal blue -> crimson frenzy -> ash-grey decay. */
+  mode?: 'normal' | 'frenzy' | 'decay';
+  /** 0..1 eye laser beam charge/firing intensity. */
+  beam?: number;
 }
 
 export interface BossModel {
@@ -248,7 +252,7 @@ function bossMaterial() {
 }
 
 export function buildBoss(def: BossDef): BossModel {
-  const model = { trex, gorilla, dragon, crab, robot, squid }[def.kind](!!def.crown);
+  const model = { trex, gorilla, dragon, crab, robot, squid, cyclops }[def.kind](!!def.crown);
   model.group.scale.setScalar(def.scale);
   model.height *= def.scale;
   return model;
@@ -712,6 +716,155 @@ function squid(crown = false): BossModel {
         upper.rotation.x = Math.sin(t * 2.6 + i * 0.9) * 0.24 - roar * 0.9;
         lower.rotation.x = Math.sin(t * 2.6 + i * 0.9 - 0.9) * 0.4 - roar * 0.5;
         upper.rotation.y = Math.sin(t * 1.7 + i) * 0.16;
+      }
+    },
+  };
+}
+
+/** Sky Island Boss: faceted crystal Diamond Cyclops with detachable matte-black bat wings, big central eye, and Normal/Frenzy/Decay color shifts. */
+function cyclops(crown = false): BossModel {
+  const crystalMat = bossMaterial();
+  const detailMat = bossMaterial();
+  const eyeGlowMat = new MeshPhysicalMaterial({
+    color: '#66f2ff',
+    emissive: new Color('#38e8ff'),
+    emissiveIntensity: 0.7,
+    roughness: 0.12,
+    clearcoat: 1,
+  });
+  const group = new Group();
+  const body = new Group();
+  body.position.y = 2.6;
+  group.add(body);
+
+  // Neutral-shaded crystal facets so crystalMat.color cleanly shifts between icy-blue (normal), crimson-red (frenzy), and ash-grey (decay).
+  const HI = '#ffffff';
+  const MID = '#dce8f2';
+  const SH = '#a5bacd';
+  const DP = '#7890a8';
+
+  const topCap = part(body, 0, 1.55, 0, (k) => {
+    k.brick(2.5, 0.75, 2.2, MID, 0, 0, 0, { pitch: 0.45 });
+    k.brick(1.75, 0.7, 1.6, HI, 0, 0.72, 0, { pitch: 0.42 });
+    k.brick(1.05, 0.55, 1.0, MID, 0, 1.38, 0, { pitch: 0.35 });
+  }, crystalMat);
+
+  const midBand = part(body, 0, 0, 0, (k) => {
+    k.brick(3.45, 0.9, 2.7, HI, 0, 0.7, 0, { pitch: 0.45 });
+    k.brick(3.85, 0.85, 2.95, MID, 0, -0.05, 0, { pitch: 0.45 });
+    k.brick(3.25, 0.75, 2.55, SH, 0, -0.78, 0, { pitch: 0.45 });
+  }, crystalMat);
+
+  const lowTip = part(body, 0, -1.45, 0, (k) => {
+    k.brick(2.3, 0.68, 1.95, SH, 0, 0, 0, { pitch: 0.4 });
+    k.brick(1.45, 0.62, 1.35, DP, 0, -0.62, 0, { pitch: 0.35 });
+    k.brick(0.75, 0.48, 0.75, DP, 0, -1.12, 0, { pitch: 0 });
+  }, crystalMat);
+
+  // Big iconic central white eye + dark pupil + glowing crystal iris core + optional golden crown.
+  const face = part(body, 0, 0.15, 1.48, (k) => {
+    k.cylinder(1.12, 1.12, 0.34, '#ffffff', { x: 0, y: 0, z: 0.08, rx: Math.PI / 2 }, 24);
+    k.brick(0.72, 0.72, 0.24, '#14141c', 0, -0.02, 0.24, { pitch: 0, bevel: 0.05 });
+    k.brick(0.2, 0.2, 0.1, '#ffffff', 0.18, 0.18, 0.34, { pitch: 0, bevel: 0.01 });
+  }, detailMat);
+
+  const irisGlow = new Mesh(new SphereGeometry(0.26, 16, 12), eyeGlowMat);
+  irisGlow.position.set(0, -0.02, 0.32);
+  face.add(irisGlow);
+
+  const crownPart = crown
+    ? part(topCap, 0, 1.92, 0, (k) => {
+        k.cylinder(0.86, 0.78, 0.36, GOLD, { y: 0.12 }, 20);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          k.brick(0.26, 0.56, 0.26, GOLD, Math.cos(a) * 0.68, 0.34, Math.sin(a) * 0.68, { pitch: 0.25 });
+        }
+      }, detailMat)
+    : null;
+
+  // Detachable matte-black brick bat wings on grey hinge joints.
+  const makeWing = (side: -1 | 1) => {
+    const hinge = new Group();
+    hinge.position.set(side * 1.92, 0.45, -0.05);
+    body.add(hinge);
+    part(hinge, 0, 0, 0, (k) => {
+      // Grey hinge pin
+      k.brick(0.42, 0.38, 0.38, '#7d8694', side * 0.12, 0, 0, { pitch: 0 });
+      // Stepped matte-black bat wing membrane
+      k.brick(1.05, 0.95, 0.28, '#23262e', side * 0.72, 0.18, 0, { pitch: 0.35, rz: side * 0.18 });
+      k.brick(1.15, 0.85, 0.26, '#1b1d24', side * 1.48, 0.32, 0, { pitch: 0.35, rz: side * -0.16 });
+      k.brick(0.68, 0.72, 0.24, '#23262e', side * 2.1, -0.05, 0, { pitch: 0.35, rz: side * -0.45 });
+      // Pointed lower wing scallops
+      k.brick(0.32, 0.42, 0.22, '#14161c', side * 0.9, -0.45, 0, { pitch: 0, rz: side * 0.2 });
+      k.brick(0.32, 0.42, 0.22, '#14161c', side * 1.5, -0.34, 0, { pitch: 0, rz: side * -0.15 });
+    }, detailMat);
+    return hinge;
+  };
+  const leftWing = makeWing(-1);
+  const rightWing = makeWing(1);
+
+  return {
+    group,
+    height: crown ? 6.5 : 5.7,
+    colors: ['#54cdfa', '#2f88e8', '#ffffff', '#23262e'],
+    detachables: [
+      { node: leftWing, name: 'Left Bat Wing' },
+      { node: rightWing, name: 'Right Bat Wing' },
+    ],
+    layers: [crownPart ?? topCap, topCap, midBand, lowTip].filter((v, idx, a) => a.indexOf(v) === idx),
+    update(t, { roar, hurt, stagger = 0, mode = 'normal', beam = 0 }) {
+      // Shift faceted crystal colors cleanly for Normal (icy blue), Frenzy (blazing crimson), and Decay (cracked ash-grey).
+      if (mode === 'frenzy') {
+        crystalMat.color.set('#ff2a2a');
+        crystalMat.roughness = 0.14;
+        crystalMat.emissive.set('#ff1a1a');
+        crystalMat.emissiveIntensity = 0.42 + 0.28 * Math.abs(Math.sin(t * 18)) + beam * 0.35;
+        eyeGlowMat.color.set('#ff5252');
+        eyeGlowMat.emissive.set('#ff1f1f');
+        eyeGlowMat.emissiveIntensity = 1.1 + beam * 0.9;
+      } else if (mode === 'decay') {
+        crystalMat.color.set('#808894');
+        crystalMat.roughness = 0.85;
+        crystalMat.emissive.set('#3a3e46');
+        crystalMat.emissiveIntensity = hurt * 0.12;
+        eyeGlowMat.color.set('#555b66');
+        eyeGlowMat.emissive.set('#2a2e35');
+        eyeGlowMat.emissiveIntensity = 0.15;
+      } else {
+        crystalMat.color.set('#5fd3ff');
+        crystalMat.roughness = 0.18;
+        if (stagger > 0.01) {
+          crystalMat.emissive.set('#ffd42e');
+          crystalMat.emissiveIntensity = 0.26 + 0.24 * Math.abs(Math.sin(t * 14));
+        } else {
+          crystalMat.emissive.set('#1cb8ff');
+          crystalMat.emissiveIntensity = 0.14 + hurt * 0.2 + beam * 0.38;
+        }
+        eyeGlowMat.color.set('#8bf6ff');
+        eyeGlowMat.emissive.set('#38e8ff');
+        eyeGlowMat.emissiveIntensity = 0.6 + beam * 1.2;
+      }
+      applyBossEmissive(detailMat, t, hurt, stagger);
+      irisGlow.scale.setScalar(1 + beam * 0.55);
+
+      const speed = mode === 'frenzy' ? 5.2 : mode === 'decay' ? 1.1 : 2.3;
+      const hoverAmp = mode === 'decay' ? 0.12 : 0.32;
+      const sink = mode === 'decay' ? -0.55 : 0;
+      const jitter = mode === 'frenzy' ? Math.sin(t * 42) * 0.08 : mode === 'decay' ? Math.sin(t * 24) * 0.05 : 0;
+      body.position.set(jitter, 2.6 + sink + Math.sin(t * speed) * hoverAmp + roar * 0.35, 0);
+      body.rotation.z = mode === 'decay' ? 0.12 * Math.sin(t * 2.1) : Math.sin(t * 1.4) * 0.07 + (stagger ? Math.sin(t * 14) * 0.18 : 0);
+      body.rotation.x = stagger ? 0.28 : mode === 'decay' ? 0.18 : -roar * 0.22;
+
+      const flapSpeed = mode === 'frenzy' ? 14 : mode === 'decay' ? 2.2 : 6.4;
+      const flapAmp = mode === 'frenzy' ? 0.42 : mode === 'decay' ? 0.08 : 0.26;
+      const droop = mode === 'decay' ? -0.35 : 0;
+      if (leftWing.parent === body) {
+        leftWing.rotation.z = droop + Math.sin(t * flapSpeed) * flapAmp + roar * 0.28;
+        leftWing.rotation.y = Math.cos(t * flapSpeed) * 0.14;
+      }
+      if (rightWing.parent === body) {
+        rightWing.rotation.z = -droop - Math.sin(t * flapSpeed) * flapAmp - roar * 0.28;
+        rightWing.rotation.y = -Math.cos(t * flapSpeed) * 0.14;
       }
     },
   };
